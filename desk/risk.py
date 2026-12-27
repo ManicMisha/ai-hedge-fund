@@ -314,7 +314,7 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
         if acct is not None:
             exposure = sum((p.value for p in acct.open_positions), D0)
             dd = _pct(acct.peak_equity - acct.equity, acct.peak_equity) if acct.peak_equity else D0
-            day = _pct(acct.day_realised + sum((p.unrealised for p in acct.open_positions), D0), acct.day_start_equity) if acct.day_start_equity else D0
+            day = _pct(acct.equity - acct.day_start_equity, acct.day_start_equity) if acct.day_start_equity else D0
             account_line = (f"equity {_q(acct.equity)}, open positions {len(acct.open_positions)}, exposure {_pct(exposure, acct.equity) if acct.equity else 0}%, "
                             f"day result {day}%, drawdown from peak {dd}%{', HALTED' if acct.halted or halt else ''}")
         else:
@@ -502,8 +502,10 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
         put(12, PASS, f"{acct.entries_today} of L13 {limits.max_trades_per_day} entries today")
 
     # ---- Rules 14 and 15: the day and the drawdown ----------------------------------------------
-    open_result = sum((p.unrealised for p in acct.open_positions), D0)
-    day_loss = -(acct.day_realised + open_result)  # positive = loss
+    # The day's result, realised plus open, is how far equity has moved since the
+    # day started (day_start_equity already includes the day's deposits). Counting
+    # open results since entry instead would let yesterday's gains hide today's loss.
+    day_loss = acct.day_start_equity - equity  # positive = loss
     day_cap = acct.day_start_equity * limits.max_daily_loss_pct / HUNDRED
     dd = acct.peak_equity - equity
     dd_cap = acct.peak_equity * limits.max_drawdown_pct / HUNDRED

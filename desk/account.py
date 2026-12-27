@@ -24,7 +24,7 @@ from typing import Any
 
 from desk import config as desk_config
 from desk.formats import TradingDay
-from desk.ledger import Ledger, Record
+from desk.ledger import Ledger, LedgerError, Record
 from desk.risk import AccountState, InstrumentEvent, Position
 
 DEPOSIT_AMOUNT = Decimal(100)  # from the owner's brief: a $100 deposit each week
@@ -268,12 +268,15 @@ def replay(records: list[Record], now: datetime, trading_day: TradingDay | None 
             mark()
         elif r.kind == "PRICE":
             price = _d(d["price"])
+            observed = datetime.fromisoformat(d["observed_at"]) if d.get("observed_at") else r.at
             for p in v.positions.values():
-                if p.instrument == d["instrument"]:
-                    p.last_price, p.last_price_at = price, r.at
+                if p.instrument == d["instrument"] and observed >= p.last_price_at:
+                    p.last_price, p.last_price_at = price, observed
             mark()
         elif r.kind == "EXIT":
-            p = v.positions[d["ticket_id"]]
+            p = v.positions.get(d["ticket_id"])
+            if p is None:
+                raise LedgerError(f"record {r.seq} exits {d['ticket_id']}, which has no open position")
             units, price, fee = _d(d["units"]), _d(d["price"]), _d(d["fee"])
             share_of_entry_fee = p.entry_fee * units / p.initial_units
             sign = 1 if p.direction == "LONG" else -1

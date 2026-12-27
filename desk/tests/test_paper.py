@@ -406,3 +406,61 @@ def test_the_desk_has_no_live_broker_and_no_exchange_or_wallet_code():
             assert word not in src, f"{word} in {path}"
     brokers = [n for n in dir(broker) if n.endswith("Broker") and n != "Broker"]
     assert brokers == ["PaperBroker"]
+
+
+# --- review fixes (stage 4) ----------------------------------------------------------------
+
+def test_a_ticket_changed_after_risk_approval_is_not_filled(ledger):
+    b, _ = ready(ledger)
+    # same TICKET_ID, wider zone and stop, recorded after the engine approved the original
+    ledger.record_message(text("trade_ticket.msg", ENTRY_ZONE="1.20 to 1.30", STOP="1.05, wider"), NOW)
+    res = b.place_entry("T-TEST-001", live("1.22"), NOW)
+    assert res.status == "HOLD" and res.checks["A"] == "FAIL" and "changed after" in res.reason
+
+
+def test_expiry_is_capped_by_ticket_expiry_setting(ledger):
+    # the ticket claims a far-off expiry; TICKET_EXPIRY (30 minutes in the test limits) still applies
+    b = setup_desk(ledger)
+    ledger.record_message(text("trade_ticket.msg", EXPIRES_AT="2027-01-01T00:00:00Z"), NOW - timedelta(minutes=14))
+    broker.evaluate_ticket(ledger, "T-TEST-001", live(), NOW)
+    approve(ledger, at=NOW + timedelta(minutes=1))
+    late = NOW + timedelta(minutes=31)
+    res = b.place_entry("T-TEST-001", live(at=late), late)
+    assert res.status == "HOLD" and res.checks["C"] == "FAIL" and "TICKET_EXPIRY" in res.reason
+    assert [x.status for x in b.expire(late)] == ["MISSED"]
+
+
+def test_a_halt_written_by_another_process_is_seen(ledger):
+    b, _ = ready(ledger)
+    b.ledger.records()  # the broker's ledger has read the file
+    Ledger(ledger.path).append("HALT", {"reason": "written elsewhere"}, NOW)
+    res = b.place_entry("T-TEST-001", live(), NOW)
+    assert res.status == "HOLD" and "HALT" in res.reason
+
+
+def test_two_brokers_cannot_both_fill_one_ticket(ledger):
+    b1, _ = ready(ledger)
+    b2 = broker.PaperBroker(Ledger(ledger.path), OWNER)
+    b2.ledger.records()
+    assert b1.place_entry("T-TEST-001", live(), NOW).status == "FILLED"
+    assert b2.place_entry("T-TEST-001", live(), NOW).status == "ALREADY_DONE"
+    assert len(Ledger(ledger.path).find("FILL")) == 1
+
+
+def test_a_future_dated_price_is_refused_and_an_older_price_does_not_trigger_exits(ledger):
+    b, _ = ready(ledger)
+    b.place_entry("T-TEST-001", live(), NOW)
+    with pytest.raises(ValueError):
+        b.on_price(live("1.10", NOW + timedelta(hours=1)), NOW)
+    b.on_price(live("1.25", NOW + timedelta(minutes=5)), NOW + timedelta(minutes=5))
+    # a late-arriving price observed before the last mark must not stop the position out
+    assert b.on_price(live("1.10", NOW + timedelta(minutes=1)), NOW + timedelta(minutes=6)) == []
+    assert account.replay(ledger.records(), NOW + timedelta(minutes=6)).positions
+
+
+def test_replay_of_an_exit_with_no_position_is_a_ledger_error(ledger):
+    from desk.ledger import LedgerError as LE
+    account.open_account(ledger, OPENED)
+    ledger.append("EXIT", {"ticket_id": "T-NONE", "units": "1", "price": "1", "fee": "0", "reason": "STOP"}, NOW)
+    with pytest.raises(LE):
+        account.replay(ledger.records(), NOW)

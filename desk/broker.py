@@ -9,10 +9,12 @@ model and the expected slippage from config/desk.yaml. Before any entry it
 checks, itself and at that moment, the Execution agent's checks A to D:
 
 A. the ledger holds the risk engine's own APPROVE or APPROVE_REDUCED for this
-   exact ticket, and the size placed is exactly the approved size;
+   exact ticket, the ticket has not been re-recorded since, and the size placed
+   is exactly the approved size;
 B. the ledger holds the owner's approval of this exact ticket, recorded after
    the risk decision and through the one approval path the desk accepts;
-C. the ticket has not expired and no HALT is in force;
+C. the ticket has not expired, counting from the earlier of its EXPIRES_AT and
+   the risk decision plus TICKET_EXPIRY, and no HALT is in force;
 D. the live price is fresh and inside the entry zone, the simulated fill
    lands inside the zone, and expected slippage is within MAX_SLIPPAGE_PCT.
 
@@ -37,7 +39,7 @@ from desk import config as desk_config
 from desk import risk
 from desk.config import parse_duration
 from desk.formats import parse_fee_model
-from desk.ledger import Ledger
+from desk.ledger import Ledger, LedgerConflict, Record
 from desk.risk import LivePrice, RiskRequest, RiskResult
 from desk.schemas import parse
 
@@ -70,12 +72,13 @@ def _q(x: Decimal) -> str:
     return f"{x.quantize(Decimal('0.0001')).normalize():f}"
 
 
-def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult, now: datetime) -> None:
-    """Store the engine's result and its RISK_DECISION message; on a halt, the HALT and its RISK_ORDER."""
+def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult, now: datetime, ticket_record: Record) -> None:
+    """Store the engine's result, bound to the exact ticket record it checked, and its RISK_DECISION message; on a halt, a HALT."""
     t = request.ticket
     terms = {f: t.raw.get(f) for f in ("INSTRUMENT", "DIRECTION", "ENTRY_ZONE", "STOP", "TARGETS")}
     ledger.append("RISK_RESULT", {
         "ticket_id": result.ticket_id,
+        "ticket_hash": ticket_record.hash,
         "instrument": t["INSTRUMENT"],
         "decision": result.decision,
         "approved_units": str(result.approved_units) if result.approved_units is not None else None,
@@ -102,7 +105,7 @@ class PaperBroker:
         status = acct_mod.effective_config(self.ledger, now)
         if status.effective is None:
             raise _Hold(f"no configuration in force: {status.problem}")
-        names = ("FEE_MODEL", "EXPECTED_SLIPPAGE_PCT", "MAX_SLIPPAGE_PCT", "MAX_SIGNAL_AGE", "TRADING_DAY")
+        names = ("FEE_MODEL", "EXPECTED_SLIPPAGE_PCT", "MAX_SLIPPAGE_PCT", "MAX_SIGNAL_AGE", "TRADING_DAY", "TICKET_EXPIRY")
         try:
             status.effective.require(names)
         except desk_config.MissingConfig as exc:
@@ -152,6 +155,8 @@ class PaperBroker:
         result = self.ledger.last("RISK_RESULT", ticket_id=ticket_id)
         if result is None or result.data["decision"] not in ("APPROVE", "APPROVE_REDUCED") or not result.data.get("approved_units"):
             return self._hold(ticket_id, checks, "no risk-engine approval for this ticket", now)
+        if result.data.get("ticket_hash") != ticket_rec.hash:
+            return self._hold(ticket_id, checks, "the ticket was changed after the risk decision; a changed ticket needs a new risk check", now)
         units = Decimal(result.data["approved_units"])
         checks["A"] = "PASS"
 
@@ -168,8 +173,9 @@ class PaperBroker:
 
         # C. in force
         view = self._view(cfg, now)
-        if now >= ticket["EXPIRES_AT"]:
-            return self._hold(ticket_id, checks, f"ticket expired at {ticket['EXPIRES_AT'].isoformat()}", now)
+        deadline, why = _deadline(ticket, result, cfg)
+        if now >= deadline:
+            return self._hold(ticket_id, checks, f"ticket expired at {deadline.isoformat()} ({why})", now)
         if view.halted:
             return self._hold(ticket_id, checks, f"a HALT is in force: {view.halt_reason}", now)
         checks["C"] = "PASS"
@@ -202,11 +208,17 @@ class PaperBroker:
             return self._hold(ticket_id, checks, f"cash {_q(view.cash)} does not cover {_q(units * fill + fee)} (no leverage, no resizing)", now)
         checks["D"] = "PASS"
 
-        self.ledger.append("FILL", {
-            "ticket_id": ticket_id, "instrument": ticket["INSTRUMENT"], "direction": "LONG", "units": str(units),
-            "price": str(fill), "fee": str(fee), "stop": str(ticket["STOP"]), "targets": [str(x) for x in ticket["TARGETS"]],
-            "time_stop_at": (now + time_stop).isoformat(), "live_price": str(live.price), "simulated": True,
-        }, now)
+        def no_fill_yet(records: list) -> str | None:  # checked under the ledger lock
+            return "already filled" if any(r.kind == "FILL" and r.data.get("ticket_id") == ticket_id for r in records) else None
+
+        try:
+            self.ledger.append("FILL", {
+                "ticket_id": ticket_id, "instrument": ticket["INSTRUMENT"], "direction": "LONG", "units": str(units),
+                "price": str(fill), "fee": str(fee), "stop": str(ticket["STOP"]), "targets": [str(x) for x in ticket["TARGETS"]],
+                "time_stop_at": (now + time_stop).isoformat(), "live_price": str(live.price), "simulated": True,
+            }, now, guard=no_fill_yet)
+        except LedgerConflict:
+            return ExecutionResult(ticket_id, "ALREADY_DONE", {k: "PASS" for k in "ABCD"}, reason="this ticket already filled; no second order")
         report = self._report(
             ticket_id, "FILLED", checks, now,
             orders=f"paper limit buy {_q(units)} at up to {_q(high)}, ref PAPER-{ticket_id}",
@@ -246,7 +258,12 @@ class PaperBroker:
 
     def on_price(self, live: LivePrice, now: datetime) -> list[ExecutionResult]:
         """Record a price and carry out each open position's own exit plan: stop, targets, time stop."""
+        if live.as_of > now:
+            raise ValueError(f"price observed at {live.as_of.isoformat()} is in the future")
         cfg = self._exit_config(now)
+        held = [p for p in self._view(cfg, now).positions.values() if p.instrument == live.instrument]
+        if any(live.as_of <= p.last_price_at for p in held):
+            return []  # older than a price already used: it cannot change what happened since
         self.ledger.append("PRICE", {"instrument": live.instrument, "price": str(live.price), "observed_at": live.as_of.isoformat()}, now)
         slip = Decimal(str(cfg.states["EXPECTED_SLIPPAGE_PCT"].value))
         out = []
@@ -296,7 +313,13 @@ class PaperBroker:
             if rec.data["decision"] == "VETO" or tid in filled or tid in missed:
                 continue
             t = self.ledger.last("TRADE_TICKET", ticket_id=tid)
-            if t is None or now < t.message()["EXPIRES_AT"]:
+            if t is None:
+                continue
+            try:
+                cfg = self._config(now)
+            except _Hold:
+                cfg = None
+            if now < _deadline(t.message(), rec, cfg)[0]:
                 continue
             approved = self.ledger.last("APPROVAL", ticket_id=tid) is not None
             if not approved:  # risk-approved but the owner never approved it: expired, not missed
@@ -310,6 +333,20 @@ class PaperBroker:
             missed.add(tid)
             out.append(ExecutionResult(tid, "MISSED", {}, reason="expired unfilled", report=report))
         return out
+
+
+def _deadline(ticket, risk_record, cfg) -> tuple[datetime, str]:
+    """The earlier of the ticket's own EXPIRES_AT and the risk decision plus TICKET_EXPIRY.
+
+    The Desk Lead writes EXPIRES_AT, so it alone cannot be trusted to respect
+    TICKET_EXPIRY; counting from the risk decision is the stricter reading.
+    """
+    deadline, why = ticket["EXPIRES_AT"], "the ticket's EXPIRES_AT"
+    if cfg is not None and cfg.states["TICKET_EXPIRY"].status == "filled":
+        capped = risk_record.at + cfg.states["TICKET_EXPIRY"].value
+        if capped < deadline:
+            deadline, why = capped, "risk decision plus TICKET_EXPIRY"
+    return deadline, why
 
 
 class BrokerError(Exception):
@@ -354,5 +391,5 @@ def evaluate_ticket(ledger: Ledger, ticket_id: str, live: LivePrice, now: dateti
         result = risk.evaluate(request, None, [status.problem])
     else:
         result = risk.evaluate_with_config(request, status.effective)
-    record_risk_result(ledger, request, result, now)
+    record_risk_result(ledger, request, result, now, t_rec)
     return result

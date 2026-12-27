@@ -52,6 +52,10 @@ class LedgerError(Exception):
     """The ledger is unreadable, broken or was asked to store something invalid."""
 
 
+class LedgerConflict(LedgerError):
+    """A guarded append found the ledger already holds what would make the record wrong."""
+
+
 def data_dir() -> Path:
     return Path(os.environ.get("DESK_DATA_DIR", REPO_ROOT / "desk-data"))
 
@@ -92,13 +96,25 @@ class Ledger:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or (data_dir() / "ledger.jsonl")
         self._records: list[Record] | None = None
+        self._stamp: tuple[int, int] | None = None  # (size, mtime) of the file when last read
 
     # --- reading ---------------------------------------------------------------
 
+    def _file_stamp(self) -> tuple[int, int] | None:
+        try:
+            st = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return (st.st_size, st.st_mtime_ns)
+
     def records(self) -> list[Record]:
-        """Every record, verified. Raises LedgerError if the chain is broken."""
-        if self._records is None:
+        """Every record, verified. Re-read whenever the file changed, so a record
+        another process wrote (a halt, a decline) is never missed. Raises
+        LedgerError if the chain is broken."""
+        stamp = self._file_stamp()
+        if self._records is None or stamp != self._stamp:
             self._records = self._load()
+            self._stamp = stamp
         return list(self._records)
 
     def _load(self) -> list[Record]:
@@ -137,7 +153,10 @@ class Ledger:
 
     # --- writing ----------------------------------------------------------------
 
-    def append(self, kind: str, data: dict, at: datetime) -> Record:
+    def append(self, kind: str, data: dict, at: datetime, guard=None) -> Record:
+        """Add one record. `guard(records)` runs under the file lock and may return a
+        reason to refuse (LedgerConflict), so a check and its write cannot be split
+        by another process."""
         if kind not in KINDS:
             raise LedgerError(f"unknown record kind {kind}")
         if at.tzinfo is None:
@@ -154,6 +173,10 @@ class Ledger:
                 self._records = None
                 records = self._load()  # re-read under the lock: another process may have written
                 prev = records[-1].hash if records else GENESIS
+                if guard is not None:
+                    reason = guard(records)
+                    if reason:
+                        raise LedgerConflict(reason)
                 if records and at < records[-1].at:
                     raise LedgerError(f"record time {at.isoformat()} is before the last record ({records[-1].at.isoformat()})")
                 seq = len(records) + 1
@@ -165,6 +188,7 @@ class Ledger:
                 os.fsync(fh.fileno())
                 rec = Record(seq, at, kind, clean, prev, h)
                 self._records = records + [rec]
+                self._stamp = self._file_stamp()
                 return rec
             finally:
                 fcntl.flock(fh, fcntl.LOCK_UN)

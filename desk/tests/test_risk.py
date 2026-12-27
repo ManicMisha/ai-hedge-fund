@@ -497,3 +497,20 @@ def test_slippage_comes_from_config_and_raises_cost(tmp_path):
     cheap = run(risk.limits_from_config(cfg_with(tmp_path, EXPECTED_SLIPPAGE_PCT=0)))
     dear = run(risk.limits_from_config(cfg_with(tmp_path, EXPECTED_SLIPPAGE_PCT=0.15)))
     assert dear.max_loss > cheap.max_loss
+
+
+# --- review fixes (stage 4) ------------------------------------------------------------------
+
+def test_rule14_a_position_carried_overnight_counts_only_today_s_move(limits):
+    # Up 10 yesterday, down 35 today: equity fell 35 from the day's start, past the 30 cap.
+    carried = pos(units=D(10), entry_price=D(10), current_price=D("7.5"), stop=D(5))  # -25 since entry
+    acct = account(open_positions=(carried,), equity=D(965), peak_equity=D(1010), day_start_equity=D(1000))
+    assert_veto(run(limits, acct=acct, related_ticket_ids=()), 14)
+
+
+def test_rule14_yesterday_s_open_loss_is_not_today_s(limits):
+    # Down 25 yesterday, flat today: the day's loss is 0, not 25.
+    carried = pos(units=D(10), entry_price=D(10), current_price=D("7.5"), stop=D(5))
+    acct = account(open_positions=(carried,), equity=D(975), peak_equity=D(1000), day_start_equity=D(975))
+    r = run(limits, acct=acct, related_ticket_ids=())
+    assert status(r, 14) == PASS, r.checks[14]
