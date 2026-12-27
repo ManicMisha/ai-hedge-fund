@@ -24,6 +24,13 @@ The desk lives in `desk/`, `prompts/`, `config/` and `docs/team-design.md`. The 
 - **Nothing runs or spends money unattended** (schedules, GitHub Actions, cron) without asking the owner first.
 - **Never commit secrets.** Keys go in `.env`, which is git-ignored; `.env.example` lists names only.
 
+## Paper account and ledger (stage 4)
+
+- The ledger (`desk-data/ledger.jsonl`, or under `DESK_DATA_DIR`) is append-only and hash-chained. Never edit it; a broken chain stops the desk.
+- Deposits: $100 every Monday 00:00 UTC, the first when the account opens. Deposits never count as results: they raise the peak and the day's starting equity by the same amount.
+- Settings take effect only after `LIMIT_CHANGE_COOLDOWN`, the first ones included, and the cooldown in force decides when a change applies.
+- The paper broker trusts only the risk engine's own `RISK_RESULT` record and an `APPROVAL` record from the repository owner via `github-label`. An agent's message alone never authorises an order.
+
 ## How to work
 
 - Build in stages, one pull request per stage, and run the tests before each one: `make desk-test`.

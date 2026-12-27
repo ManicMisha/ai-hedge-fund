@@ -137,6 +137,10 @@ class DeskConfig:
     path: Path
     states: dict[str, ParamState] = field(default_factory=dict)
 
+    def raw_values(self) -> dict[str, Any]:
+        """Every value exactly as written (None when empty), for a ledger snapshot."""
+        return {n: self.states[n].raw for n in PARAM_NAMES}
+
     @property
     def missing(self) -> list[str]:
         return [n for n in PARAM_NAMES if self.states[n].status == "empty"]
@@ -169,6 +173,11 @@ def load(path: Path = CONFIG_PATH) -> DeskConfig:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path} is not valid YAML: {exc}") from exc
+    return load_data(data, path)
+
+
+def load_data(data: Any, path: Path = CONFIG_PATH) -> DeskConfig:
+    """Check values already read, e.g. a snapshot kept in the ledger."""
     if data is None:
         data = {}
     if not isinstance(data, dict):

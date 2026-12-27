@@ -124,6 +124,17 @@ section { margin-top: 36px; }
 .row .problem { grid-column: 1 / -1; color: var(--bad); font-size: 16px; }
 .row .status { align-self: start; }
 
+/* paper account */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.stats .label { font-family: var(--display); font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.stats .big { font-family: var(--display); font-size: 34px; line-height: 1.1; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.recent { margin: 10px 0 0; padding: 0; list-style: none; }
+.recent li { font-size: 15px; display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; padding: 4px 0; border-top: 1px solid var(--edge); }
+.recent .t { font-size: 14px; }
+@media (max-width: 760px) { .recent li { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+
 /* coming next */
 .locked { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .locked .frame { opacity: .85; }
@@ -257,7 +268,43 @@ function render(st) {
 
   const stages = st.stages.map(s => `<li class="${s.done ? "done" : ""}"><span class="mark">${s.done ? "✓" : s.n}</span><span>${esc(s.name)}</span></li>`).join("");
 
+  const pp = st.paper || {};
+  const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+  let paper;
+  if (!pp.ok) {
+    paper = `<div class="frame error"><h3>The ledger cannot be read</h3><p class="next">${esc(pp.error || "")}</p><p class="muted">The desk will not trade on a ledger it cannot verify.</p></div>`;
+  } else if (!pp.opened) {
+    paper = `<div class="frame"><h3>Not open yet</h3><p>The paper account starts empty. Open it with <code>python -m desk paper open</code>: that records the first simulated $100 deposit. After that, $100 arrives every Monday at 00:00 UTC.</p></div>`;
+  } else {
+    const cfgLine = pp.config_in_force_since
+      ? `Settings in force since ${esc(when(pp.config_in_force_since))}.`
+      : "No settings in force yet: new settings wait for the limit-change cooldown, so the desk vetoes every ticket until then.";
+    const pending = pp.config_pending_since
+      ? ` A change saved ${esc(when(pp.config_pending_since))} takes effect ${pp.config_pending_from ? esc(when(pp.config_pending_from)) : "once LIMIT_CHANGE_COOLDOWN is set"}.` : "";
+    const rows = pp.positions.map(p => `<div class="row filled"><div><span class="name">${esc(p.instrument)}</span>
+        <div class="sets">${esc(p.units)} units at ${esc(p.entry)}, now ${esc(p.last)}, stop ${esc(p.stop)}</div></div>
+        <span class="pill ${Number(p.unrealised) >= 0 ? "ok" : "bad"} status">${esc(p.unrealised)}</span>
+        <div class="meta">${esc(p.ticket_id)} · simulated</div></div>`).join("") || '<p class="muted">No open positions.</p>';
+    const recent = pp.recent.map(r => `<li><span class="t faint">${esc(when(r.at))}</span><span><b>${esc(r.kind)}</b> ${esc(r.summary)}</span></li>`).join("");
+    paper = `
+      ${pp.halted ? `<div class="frame error"><h3>Trading halted</h3><p>${esc(pp.halt_reason)}. It resumes only when you re-enable it.</p></div>` : ""}
+      <div class="stats">
+        <div class="frame"><div class="label">Equity · simulated</div><div class="big">$${esc(pp.equity)}</div></div>
+        <div class="frame"><div class="label">Cash · simulated</div><div class="big">$${esc(pp.cash)}</div></div>
+        <div class="frame"><div class="label">Deposited</div><div class="big">$${esc(pp.deposits)}</div><p class="muted">Next $100: ${esc(when(pp.next_deposit))}</p></div>
+        <div class="frame"><div class="label">Below peak</div><div class="big">${esc(pp.drawdown_pct)}%</div><p class="muted">Deposits excluded. Fees paid $${esc(pp.fees)}.</p></div>
+      </div>
+      <p class="lead" style="margin-top:14px">${cfgLine}${pending}</p>
+      <div class="cols">
+        <div class="frame"><h3>Open positions</h3><div class="rows" style="margin-top:10px">${rows}</div><p class="muted" style="margin-top:8px">${pp.closed} closed so far.</p></div>
+        <div class="frame"><h3>Ledger</h3><p class="muted">${pp.records} records, hash-chained. Latest first.</p><ul class="recent">${recent}</ul></div>
+      </div>`;
+  }
+
   app.innerHTML = `${hero}
+    <section aria-labelledby="h-paper"><h2 id="h-paper">Paper account</h2>
+      <p class="lead">Simulated money only. Nothing here is a real balance, and no figure is a guarantee or financial advice.</p>
+      ${paper}</section>
     <section aria-labelledby="h-agents"><h2 id="h-agents">The five agents</h2>
       <p class="lead">Each agent has one job. The one that reads the hype never sizes or places a trade, and the one that places orders cannot choose them.</p>
       <div class="agents">${agents}</div></section>
@@ -271,7 +318,6 @@ function render(st) {
       ${groups}</section>
     <section aria-labelledby="h-next"><h2 id="h-next">Coming next</h2>
       <div class="locked">
-        <div class="frame"><h3>Paper account</h3><p class="muted">Simulated balance, the weekly $100 deposit and open positions. Arrives in stage 4.</p></div>
         <div class="frame"><h3>Tickets for you</h3><p class="muted">Risk-approved tickets waiting for your yes or no, each with its expiry. Arrives in stage 7.</p></div>
         <div class="frame"><h3>Results</h3><p class="muted">Trades, win rate, fees and drawdown, all labelled simulated. Arrives in stage 8.</p></div>
         <div class="frame"><h3>Build stages</h3><ol class="stages">${stages}</ol></div>

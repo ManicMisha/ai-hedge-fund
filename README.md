@@ -29,7 +29,12 @@ A five-agent desk that trades crowd-driven momentum on paper while protecting it
 poetry install
 poetry run python -m desk check   # which settings are still empty
 poetry run python -m desk web     # the desk page at http://localhost:8787
+poetry run python -m desk paper open     # open the paper account: first simulated $100 deposit
+poetry run python -m desk paper sync     # record settings changes and weekly deposits that are due
+poetry run python -m desk paper status   # the paper account (simulated)
 ```
+
+The paper account starts empty, gets a simulated $100 every Monday at 00:00 UTC, and keeps every signal, ticket, decision, approval, fill and exit in a hash-chained ledger at `desk-data/ledger.jsonl` (not in git). A changed setting, including the first ones, takes effect only after `LIMIT_CHANGE_COOLDOWN`. The paper broker refuses any order without the risk engine's approval and your recorded approval.
 
 All 33 settings in `config/desk.yaml` (the design document's 32 plus expected slippage) start empty, and the desk refuses to run until each one is filled in. Fill them in by editing that file; the page updates when you save. More of the desk (risk engine, paper account, agents, approvals, results) arrives stage by stage.
 

@@ -355,6 +355,15 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
         missing.append("account state")
     if request.live is None:
         missing.append("live price")
+    # Rule 15 is about the account, not the ticket: a drawdown halt is raised
+    # whenever account state is known, even if the ticket's other inputs are not.
+    if request.account is not None and request.account.peak_equity > 0:
+        a0 = request.account
+        if a0.halted:
+            put(15, FAIL, "a HALT is in force until the Owner re-enables trading")
+        elif a0.peak_equity - a0.equity >= a0.peak_equity * limits.max_drawdown_pct / HUNDRED:
+            halt = True
+            put(15, FAIL, f"equity {_q(a0.equity)} is {_pct(a0.peak_equity - a0.equity, a0.peak_equity)}% below peak {_q(a0.peak_equity)}, L12 {limits.max_drawdown_pct}%: HALT")
     if missing:
         put(16, NA, "missing: " + ", ".join(missing))
         return finish(None, None, None)
@@ -475,7 +484,7 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
             notes.append(f"Authenticity is {auth}: see the signal report's evidence before approving.")
 
     # ---- Rule 11: cooldowns ---------------------------------------------------------------------
-    recent = [e for e in acct.events if e.instrument == t["INSTRUMENT"] and e.event in ("EXITED", "MISSED", "DECLINED", "VETOED") and now - e.at < limits.reentry_cooldown]
+    recent = [e for e in acct.events if e.instrument == t["INSTRUMENT"] and e.event in ("EXITED", "MISSED", "DECLINED", "VETOED", "EXPIRED") and now - e.at < limits.reentry_cooldown]
     losing = [e for e in acct.events if e.event == "EXITED" and e.losing and now - e.at < limits.cooldown_after_loss]
     if recent:
         e = max(recent, key=lambda e: e.at)
