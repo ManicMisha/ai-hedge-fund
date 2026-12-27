@@ -34,6 +34,8 @@ poetry run python -m desk paper sync     # record settings changes and weekly de
 poetry run python -m desk paper status   # the paper account (simulated)
 ```
 
+Once the settings are in force (past the cooldown), `python -m desk render` writes the five agents to `.claude/agents/`; restart Claude Code, then run **`/desk-cycle`** for one full cycle from scan to reports and **`/desk-summary`** for the desk summary. Until you choose data sources (stage 6), the desk runs on recorded test data (labelled FIXTURE, kept in its own ledger), so cycles are dry runs. A guard hook (`desk/guard.py`) lets only the Execution agent reach the paper broker and keeps the other agents to read-only commands, including when you ask the main session directly.
+
 The paper account starts empty, gets a simulated $100 every Monday at 00:00 UTC, and keeps every signal, ticket, decision, approval, fill and exit in a hash-chained ledger at `desk-data/ledger.jsonl` (not in git). A changed setting, including the first ones, takes effect only after `LIMIT_CHANGE_COOLDOWN`. The paper broker refuses any order without the risk engine's approval and your recorded approval.
 
 All 33 settings in `config/desk.yaml` (the design document's 32 plus expected slippage) start empty, and the desk refuses to run until each one is filled in. Fill them in by editing that file; the page updates when you save. More of the desk (risk engine, paper account, agents, approvals, results) arrives stage by stage.

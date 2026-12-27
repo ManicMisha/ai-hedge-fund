@@ -86,6 +86,8 @@ def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult,
         "checks": {str(n): [c.status, c.figure] for n, c in result.checks.items()},
         "halt": result.halt,
         "terms": terms,
+        "flags": result.discipline_flags,
+        "notes": result.notes,
     }, now)
     ledger.record_message(result.to_message_text(), now)
     if result.halt:
@@ -93,9 +95,11 @@ def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult,
 
 
 class PaperBroker:
-    def __init__(self, ledger: Ledger, owner: str) -> None:
-        if not owner:
-            raise ValueError("the paper broker needs the repository owner's login to check approvals")
+    def __init__(self, ledger: Ledger, owner: str | None) -> None:
+        """`owner` is the repository owner's GitHub login, the only approver. Without it the
+        broker still manages open positions and expiries, but places no entry."""
+        if owner is not None and not owner.strip():
+            raise ValueError("the owner's login cannot be blank")
         self.ledger = ledger
         self.owner = owner
 
@@ -165,6 +169,8 @@ class PaperBroker:
         decline = self.ledger.last("DECLINE", ticket_id=ticket_id)
         if approval is None or approval.seq < result.seq:
             return self._hold(ticket_id, checks, "no owner approval recorded after the risk decision", now)
+        if self.owner is None:
+            return self._hold(ticket_id, checks, "the repository owner's login is not known, so no approval can be checked", now)
         if approval.data.get("approver") != self.owner or approval.data.get("via") != APPROVAL_VIA:
             return self._hold(ticket_id, checks, f"approval is not from the repository owner through the {APPROVAL_VIA} path", now)
         if decline is not None and decline.seq > approval.seq:

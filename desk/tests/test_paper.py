@@ -340,7 +340,13 @@ def test_no_configuration_in_force_means_no_order(ledger):
 
 def test_broker_needs_the_owner_login():
     with pytest.raises(ValueError):
-        broker.PaperBroker(Ledger(Path("/nonexistent/ledger.jsonl")), "")
+        broker.PaperBroker(Ledger(Path("/nonexistent/ledger.jsonl")), "  ")
+
+
+def test_without_the_owner_login_no_entry_is_placed(ledger):
+    ready(ledger)
+    res = broker.PaperBroker(ledger, None).place_entry("T-TEST-001", live(), NOW)
+    assert res.status == "HOLD" and "login" in res.reason
 
 
 def test_unprotectable_position_is_an_urgent_error(ledger):

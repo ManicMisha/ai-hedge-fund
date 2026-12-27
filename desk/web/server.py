@@ -38,7 +38,7 @@ STAGES = [
     {"n": 2, "name": "Message formats", "done": False},
     {"n": 3, "name": "Risk engine", "done": False},
     {"n": 4, "name": "Paper account and ledger", "done": True},
-    {"n": 5, "name": "Agents, /desk-cycle and /desk-summary", "done": False},
+    {"n": 5, "name": "Agents, /desk-cycle and /desk-summary", "done": True},
     {"n": 6, "name": "Data sources", "done": False},
     {"n": 7, "name": "Approvals through GitHub", "done": False},
     {"n": 8, "name": "Results report", "done": False},
@@ -120,8 +120,10 @@ def _summary(r) -> str:
 
 def paper_state(now: datetime | None = None) -> dict:
     """The paper account for the page. Read-only: the page never writes to the ledger."""
+    from desk import sources
+
     now = now or datetime.now(timezone.utc)
-    ledger = Ledger()
+    ledger = Ledger(sources.ledger_dir() / "ledger.jsonl")
     try:
         records = ledger.records()
         status = account.effective_config(ledger, now)
@@ -135,6 +137,7 @@ def paper_state(now: datetime | None = None) -> dict:
     money = lambda x: f"{x:.2f}"  # noqa: E731
     return {
         "ok": True,
+        "data_mode": sources.data_mode(),
         "opened": v.opened,
         "equity": money(v.equity),
         "cash": money(v.cash),

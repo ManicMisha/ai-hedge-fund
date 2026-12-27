@@ -77,7 +77,7 @@ def test_paper_section_shows_the_simulated_account(tmp_path, monkeypatch):
     from desk.tests import test_paper as T
 
     monkeypatch.setenv("DESK_DATA_DIR", str(tmp_path))
-    led = Ledger(tmp_path / "ledger.jsonl")
+    led = Ledger(tmp_path / "fixture" / "ledger.jsonl")
     b, _ = T.ready(led)
     b.place_entry("T-TEST-001", T.live(), T.NOW)
     p = server.paper_state(T.NOW)
@@ -88,7 +88,8 @@ def test_paper_section_shows_the_simulated_account(tmp_path, monkeypatch):
 
 def test_a_broken_ledger_is_shown_not_hidden(tmp_path, monkeypatch):
     monkeypatch.setenv("DESK_DATA_DIR", str(tmp_path))
-    (tmp_path / "ledger.jsonl").write_text('{"seq": 1}\n', encoding="utf-8")
+    (tmp_path / "fixture").mkdir()
+    (tmp_path / "fixture" / "ledger.jsonl").write_text('{"seq": 1}\n', encoding="utf-8")
     p = server.paper_state()
     assert not p["ok"] and "ledger" in p["error"]
 
@@ -96,4 +97,4 @@ def test_a_broken_ledger_is_shown_not_hidden(tmp_path, monkeypatch):
 def test_the_page_never_writes_to_the_ledger(tmp_path, monkeypatch):
     monkeypatch.setenv("DESK_DATA_DIR", str(tmp_path))
     server.state()
-    assert not (tmp_path / "ledger.jsonl").exists()
+    assert not list(tmp_path.rglob("ledger.jsonl"))
