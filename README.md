@@ -27,11 +27,11 @@ A five-agent desk that trades crowd-driven momentum on paper while protecting it
 
 ```bash
 poetry install
-poetry run python -m desk check   # which of the 32 settings are still empty
+poetry run python -m desk check   # which settings are still empty
 poetry run python -m desk web     # the desk page at http://localhost:8787
 ```
 
-All 32 settings in `config/desk.yaml` start empty, and the desk refuses to run until each one is filled in. Fill them in by editing that file; the page updates when you save. More of the desk (risk engine, paper account, agents, approvals, results) arrives stage by stage.
+All 33 settings in `config/desk.yaml` (the design document's 32 plus expected slippage) start empty, and the desk refuses to run until each one is filled in. Fill them in by editing that file; the page updates when you save. More of the desk (risk engine, paper account, agents, approvals, results) arrives stage by stage.
 
 ## How to Install
 

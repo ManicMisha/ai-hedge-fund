@@ -13,7 +13,7 @@ The desk lives in `desk/`, `prompts/`, `config/` and `docs/team-design.md`. The 
 - **Paper trading only.** No live-trading adapter, no exchange or wallet keys, and no code path that can place a real order. Live trading would be a separate change the owner asks for explicitly.
 - **The risk rules matter more than the signals.** Build so the rules cannot be skipped, including by the owner in a hurry.
 - **Never weaken a risk rule, a test or a check to make something pass.** If a rule looks wrong, tell the owner and leave it in place.
-- **Never invent a parameter value.** `config/desk.yaml` starts with all 32 empty. Ask the owner. Code supplies no defaults.
+- **Never invent a parameter value.** `config/desk.yaml` starts with all 33 empty (the document's 32 plus `EXPECTED_SLIPPAGE_PCT`, which the owner added in stage 4). Ask the owner. Code supplies no defaults.
 - **Fail closed.** Missing data, stale data, an empty or invalid parameter: no trade, and name what is missing.
 - **Limits change in configuration, not in conversation.** No code path waives a limit for one trade.
 - **Only the Execution agent may reach the broker.** The Scout, the Analyst and the Risk Officer are read-only, enforced by tool allowlists where possible and in code where not.

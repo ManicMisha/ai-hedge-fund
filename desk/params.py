@@ -1,9 +1,13 @@
-"""The desk's 32 parameters and its five agents.
+"""The desk's parameters (32 from the design document, 1 added) and its five agents.
 
 This is a transcription of docs/team-design.md ("Parameters to fill in" and
 "Team design"), not a second source of truth: desk/tests/test_design_doc.py
 fails if a name, a description, a "used by" list or a limit number here drifts
 from the document.
+
+EXPECTED_SLIPPAGE_PCT is not in the design document. The owner added it in
+stage 4 so the paper broker and the risk engine have a slippage estimate;
+`origin="desk"` marks it, and the document checks skip it.
 
 A parameter has no default. `kind` only says what shape a value must have so
 the desk can tell a filled value from a typo; it never supplies one.
@@ -120,6 +124,8 @@ class Param:
     limit: str | None = None  # L1..L15 where the Risk Officer's prompt gives it one
     choices: tuple[str, ...] = ()
     minimum: float | None = None
+    hint: str = ""  # the written form, where one is required (desk/formats.py)
+    origin: str = "doc"  # "doc": from the design document; "desk": added by the owner
 
 
 def _used(*shorts: str) -> tuple[str, ...]:
@@ -144,13 +150,16 @@ PARAMS: tuple[Param, ...] = (
     Param("INSTRUMENT_UNIVERSE", "Which instruments are allowed, as a list or a filter", _used("Lead", "Scout"), TEXT, G_MARKET),
     Param("TIMEFRAME", "Intended holding period and chart timeframe", _used("Lead", "Scout", "Analyst"), TEXT, G_MARKET),
     Param("ALLOWED_DIRECTIONS", "Long only, or long and short", _used("Lead", "Analyst"), CHOICE, G_MARKET, choices=("LONG_ONLY", "LONG_AND_SHORT")),
-    Param("TRADING_DAY", "When a trading day starts and ends, with timezone", _used("Risk"), TEXT, G_MARKET),
+    Param("TRADING_DAY", "When a trading day starts and ends, with timezone", _used("Risk"), TEXT, G_MARKET,
+          hint='Written as "<HH:MM> <timezone>", e.g. "00:00 UTC". Each trading day runs 24 hours from then.'),
     Param("SOCIAL_SOURCES", "Platforms and feeds the Scout reads", _used("Scout"), TEXT, G_SCOUT),
     Param("TRACKED_TRADER_SOURCES", "Optional leaderboards or traders whose entries count as a signal. Write NONE if unused.", _used("Scout"), TEXT, G_SCOUT),
     Param("MAX_SIGNAL_AGE", "How old a signal or assessment may be at entry", _used("Scout", "Risk"), DURATION, G_SCOUT, limit="L7"),
-    Param("MIN_LIQUIDITY", "Minimum liquidity an instrument needs", _used("Analyst", "Risk"), TEXT, G_ENTRY, limit="L10"),
+    Param("MIN_LIQUIDITY", "Minimum liquidity an instrument needs", _used("Analyst", "Risk"), TEXT, G_ENTRY, limit="L10",
+          hint='A number, then the measure, e.g. "250000 USD 24h volume". Compared with the market data\'s figure in that measure.'),
     Param("MIN_REWARD_RISK", "Minimum reward-to-risk after costs", _used("Analyst", "Risk"), NUMBER, G_ENTRY, limit="L8", minimum=0),
-    Param("FEE_MODEL", "Fees per trade, including any minimum fee", _used("Analyst", "Risk", "Execution"), TEXT, G_ENTRY, limit="L9"),
+    Param("FEE_MODEL", "Fees per trade, including any minimum fee", _used("Analyst", "Risk", "Execution"), TEXT, G_ENTRY, limit="L9",
+          hint='Written as "<percent>% per side, minimum <amount>", e.g. "0.5% per side, minimum 0".'),
     Param("ACCOUNT_EQUITY", "A live account tool, or a figure you keep updated", _used("Risk"), TEXT, G_SIZE),
     Param("MAX_POSITION_PCT", "Largest single position, % of equity", _used("Risk"), PERCENT, G_SIZE, limit="L1", minimum=0),
     Param("MAX_RISK_PER_TRADE_PCT", "Largest loss if a stop is hit, % of equity", _used("Risk"), PERCENT, G_SIZE, limit="L2", minimum=0),
@@ -178,9 +187,13 @@ PARAMS: tuple[Param, ...] = (
     Param("MAX_SLIPPAGE_PCT", "Worst acceptable fill against the ticket price, %", _used("Execution"), PERCENT, G_ENTRY, minimum=0),
     Param("OWNER_CHANNEL", "Where agents reach you for approvals and alerts", _used("Lead", "Risk", "Execution"), TEXT, G_PROCESS),
     Param("SUMMARY_CADENCE", "How often you get a desk summary and position updates", _used("Lead", "Execution"), TEXT, G_PROCESS),
+    # Added by the owner in stage 4; not in the design document.
+    Param("EXPECTED_SLIPPAGE_PCT", "Expected slippage on each paper fill, % against you (added setting, not in the design document)", (), PERCENT, G_ENTRY, minimum=0, origin="desk"),
 )
 
 PARAM_NAMES: tuple[str, ...] = tuple(p.name for p in PARAMS)
 PARAM_BY_NAME = {p.name: p for p in PARAMS}
+DOC_PARAMS: tuple[Param, ...] = tuple(p for p in PARAMS if p.origin == "doc")
 
-assert len(PARAMS) == 32 and len(PARAM_BY_NAME) == 32, "the design document defines exactly 32 parameters"
+assert len(DOC_PARAMS) == 32, "the design document defines exactly 32 parameters"
+assert len(PARAMS) == len(PARAM_BY_NAME) == 33

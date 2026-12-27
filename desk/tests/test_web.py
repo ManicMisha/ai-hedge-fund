@@ -41,8 +41,8 @@ def test_state_reports_the_empty_config(running):
     status, body = get(running, "/api/state")
     assert status == 200
     st = json.loads(body)
-    assert st["ok"] and st["filled"] == 0 and st["total"] == 32
-    assert len(st["params"]) == 32 and all(p["status"] == "empty" for p in st["params"])
+    assert st["ok"] and st["filled"] == 0 and st["total"] == 33
+    assert len(st["params"]) == 33 and all(p["status"] == "empty" for p in st["params"])
     assert [a["name"] for a in st["agents"]][0] == "Desk Lead"
     assert sum(a["order_tools"] for a in st["agents"]) == 1
 

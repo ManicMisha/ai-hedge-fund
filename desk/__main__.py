@@ -40,7 +40,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         state = "ready" if not gaps else f"waiting on {len(gaps)} value(s)"
         print(f"  {a.name}: {state}")
     if cfg.complete:
-        print("\nAll 32 values are filled in.")
+        print(f"\nAll {total} values are filled in.")
         return 0
     print("\nThe desk will not run until every value above is filled in and valid.")
     return 1
@@ -72,7 +72,7 @@ def cmd_web(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m desk", description="The FOMO desk (paper trading only).")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("check", help="show which of the 32 values are filled in").set_defaults(func=cmd_check)
+    sub.add_parser("check", help="show which settings are filled in").set_defaults(func=cmd_check)
     sub.add_parser("render", help="fill the agents' prompts; refuses while anything is missing").set_defaults(func=cmd_render)
     web = sub.add_parser("web", help="open the desk page on this computer")
     web.add_argument("--port", type=int, default=8787)

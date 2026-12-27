@@ -62,7 +62,7 @@ def account(**kw):
 
 
 def live(**kw):
-    base = dict(instrument="TESTCOIN", price=D("1.22"), as_of=NOW, liquidity=D(2_500_000), expected_slippage_pct=D("0.1"), lot_size=D("0.01"))
+    base = dict(instrument="TESTCOIN", price=D("1.22"), as_of=NOW, liquidity=D(2_500_000), lot_size=D("0.01"))
     base.update(kw)
     return LivePrice(**base)
 
@@ -406,7 +406,7 @@ def test_rule16_future_dated_account(limits):
     assert_veto(run(limits, acct=account(as_of=NOW + timedelta(minutes=5))), 16, NA, text="future")
 
 
-@pytest.mark.parametrize("field", ["liquidity", "expected_slippage_pct", "lot_size"])
+@pytest.mark.parametrize("field", ["liquidity", "lot_size"])
 def test_rule16_missing_market_figures(limits, field):
     assert_veto(run(limits, price=live(**{field: None})), 16, NA)
 
@@ -491,3 +491,9 @@ def test_trading_day_start():
     td = risk.parse_trading_day("09:30 America/New_York")
     start = td.start_of_day(datetime(2026, 11, 23, 13, 0, tzinfo=timezone.utc))  # 08:00 New York
     assert start.hour == 9 and start.day == 22
+
+
+def test_slippage_comes_from_config_and_raises_cost(tmp_path):
+    cheap = run(risk.limits_from_config(cfg_with(tmp_path, EXPECTED_SLIPPAGE_PCT=0)))
+    dear = run(risk.limits_from_config(cfg_with(tmp_path, EXPECTED_SLIPPAGE_PCT=0.15)))
+    assert dear.max_loss > cheap.max_loss

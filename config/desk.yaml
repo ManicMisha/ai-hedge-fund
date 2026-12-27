@@ -1,12 +1,14 @@
-# The desk's 32 parameters. Every one is empty until you fill it in.
+# The desk's settings: 32 from docs/team-design.md and 1 added by the owner
+# (EXPECTED_SLIPPAGE_PCT). Every one is empty until you fill it in.
 #
-# Rules (from docs/team-design.md):
+# Rules:
 # - Nothing is filled in for you, and no value has a default.
 # - While any value is empty or invalid, the desk refuses to render the
 #   agents' prompts or run a cycle, and names what is missing.
 # - Write numbers plainly: 5, not 5% or "5". Durations as a number and a
 #   unit: 30 minutes, 4 hours, 2 days.
-# - Limits change here, never in conversation.
+# - Limits change here, never in conversation. A changed limit takes effect
+#   only after LIMIT_CHANGE_COOLDOWN.
 #
 # Check what is still missing with:  python -m desk check
 
@@ -41,7 +43,7 @@ ALLOWED_DIRECTIONS:
 
 # When a trading day starts and ends, with timezone
 # Used by: Risk and Discipline Officer.
-# Format: Words. Write it the way you want the agents to read it.
+# Format: Written as "<HH:MM> <timezone>", e.g. "00:00 UTC". Each trading day runs 24 hours from then.
 TRADING_DAY:
 
 # ------------------------------------------------------------------------
@@ -69,7 +71,7 @@ MAX_SIGNAL_AGE:
 
 # L10. Minimum liquidity an instrument needs
 # Used by: Setup Analyst, Risk and Discipline Officer.
-# Format: Words. Write it the way you want the agents to read it.
+# Format: A number, then the measure, e.g. "250000 USD 24h volume". Compared with the market data's figure in that measure.
 MIN_LIQUIDITY:
 
 # L8. Minimum reward-to-risk after costs
@@ -79,7 +81,7 @@ MIN_REWARD_RISK:
 
 # L9. Fees per trade, including any minimum fee
 # Used by: Setup Analyst, Risk and Discipline Officer, Execution and Position Manager.
-# Format: Words. Write it the way you want the agents to read it.
+# Format: Written as "<percent>% per side, minimum <amount>", e.g. "0.5% per side, minimum 0".
 FEE_MODEL:
 
 # L6. How far from the setup's reference level an entry may be, %
@@ -96,6 +98,11 @@ MAX_COST_PCT:
 # Used by: Execution and Position Manager.
 # Format: A plain number, read as a percentage. Leave out the % sign.
 MAX_SLIPPAGE_PCT:
+
+# Expected slippage on each paper fill, % against you
+# Used by: the paper broker and the risk engine (added setting, not in the design document).
+# Format: A plain number, read as a percentage. Leave out the % sign.
+EXPECTED_SLIPPAGE_PCT:
 
 # ------------------------------------------------------------------------
 # Position size limits

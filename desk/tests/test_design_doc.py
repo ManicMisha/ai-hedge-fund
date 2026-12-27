@@ -4,7 +4,9 @@ import re
 
 from desk import DESIGN_DOC, PROMPTS_DIR
 from desk.config import placeholders
-from desk.params import AGENT_BY_SHORT, AGENTS, PARAM_BY_NAME, PARAMS
+from desk.params import AGENT_BY_SHORT, AGENTS, DOC_PARAMS, PARAM_BY_NAME
+
+PARAMS = DOC_PARAMS  # the added EXPECTED_SLIPPAGE_PCT is not in the document
 
 DOC = DESIGN_DOC.read_text(encoding="utf-8")
 

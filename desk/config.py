@@ -18,7 +18,11 @@ from typing import Any
 import yaml
 
 from desk import CONFIG_PATH, PROMPTS_DIR
+from desk.formats import parse_fee_model, parse_min_liquidity, parse_trading_day
 from desk.params import AGENTS, CHOICE, COUNT, DURATION, NUMBER, PARAM_BY_NAME, PARAM_NAMES, PARAMS, PERCENT, TEXT, Param
+
+# Settings the design document leaves as words but code must read (owner-confirmed forms).
+FORMAT_CHECKS = {"FEE_MODEL": parse_fee_model, "TRADING_DAY": parse_trading_day, "MIN_LIQUIDITY": parse_min_liquidity}
 
 PLACEHOLDER = re.compile(r"\[([A-Z][A-Z0-9_]*)\]")
 
@@ -83,7 +87,10 @@ def check_value(param: Param, raw: Any) -> Any:
             return ", ".join(items)
         if isinstance(raw, (dict, bool)):
             raise ValueError("write it as words or as a list of words")
-        return str(raw).strip()
+        text = str(raw).strip()
+        if param.name in FORMAT_CHECKS:
+            FORMAT_CHECKS[param.name](text)  # raises ValueError naming the form
+        return text
     if kind in (NUMBER, PERCENT, COUNT):
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             hint = " Leave out the % sign." if isinstance(raw, str) and "%" in raw else ""

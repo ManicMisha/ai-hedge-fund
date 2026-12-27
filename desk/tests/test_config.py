@@ -16,13 +16,13 @@ SAMPLE = {
     "INSTRUMENT_UNIVERSE": ["AAA", "BBB"],
     "TIMEFRAME": "test timeframe",
     "ALLOWED_DIRECTIONS": "LONG_ONLY",
-    "TRADING_DAY": "test day",
+    "TRADING_DAY": "00:00 UTC",
     "SOCIAL_SOURCES": "test source",
     "TRACKED_TRADER_SOURCES": "NONE",
     "MAX_SIGNAL_AGE": "15 minutes",
-    "MIN_LIQUIDITY": "test liquidity",
+    "MIN_LIQUIDITY": "100000 USD 24h volume",
     "MIN_REWARD_RISK": 2,
-    "FEE_MODEL": "test fees",
+    "FEE_MODEL": "0.1% per side, minimum 0",
     "ACCOUNT_EQUITY": "test equity",
     "MAX_POSITION_PCT": 10,
     "MAX_RISK_PER_TRADE_PCT": 1,
@@ -43,6 +43,7 @@ SAMPLE = {
     "MAX_SLIPPAGE_PCT": 0.5,
     "OWNER_CHANNEL": "test channel",
     "SUMMARY_CADENCE": "test cadence",
+    "EXPECTED_SLIPPAGE_PCT": 0.1,
 }
 
 
@@ -56,15 +57,15 @@ def test_sample_covers_every_parameter():
     assert set(SAMPLE) == set(PARAM_NAMES)
 
 
-def test_committed_config_lists_all_32_and_every_one_is_empty():
+def test_committed_config_lists_all_33_and_every_one_is_empty():
     raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    assert len(raw) == 32 and set(raw) == set(PARAM_NAMES)  # grouped for reading, so not in doc order
+    assert len(raw) == 33 and set(raw) == set(PARAM_NAMES)  # grouped for reading, so not in doc order
     assert all(v is None for v in raw.values())
     cfg = config.load(CONFIG_PATH)
     assert cfg.filled_count == 0 and cfg.missing == list(PARAM_NAMES)
 
 
-def test_empty_config_refuses_to_render_and_names_all_32(tmp_path):
+def test_empty_config_refuses_to_render_and_names_every_value(tmp_path):
     cfg = config.load(write(tmp_path, {n: None for n in PARAM_NAMES}))
     with pytest.raises(config.MissingConfig) as exc:
         config.render_all(cfg)
@@ -125,6 +126,12 @@ def test_full_config_renders_every_prompt_with_no_placeholder_left(tmp_path):
         ("ALLOWED_DIRECTIONS", "long", "one of"),
         ("VENUE", "[VENUE]", "placeholder"),
         ("ASSET_CLASS", {"a": 1}, "words"),
+        ("FEE_MODEL", "cheap", "per side"),
+        ("FEE_MODEL", "0.5%", "per side"),
+        ("TRADING_DAY", "midnight", "<HH:MM> <timezone>"),
+        ("TRADING_DAY", "00:00 Nowhere/Here", "not known"),
+        ("MIN_LIQUIDITY", "plenty", "start with a number"),
+        ("EXPECTED_SLIPPAGE_PCT", "0.1%", "% sign"),
     ],
 )
 def test_invalid_values_are_reported_not_corrected(tmp_path, name, bad, why):

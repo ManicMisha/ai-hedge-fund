@@ -12,8 +12,12 @@ vetoes (desk/schemas.py also rejects a RISK_DECISION that approves with a rule
 not passed).
 
 Where the design document leaves a detail open, the code takes the stricter
-reading and marks the spot with "OWNER QUESTION". Those readings are listed in
-the stage 3 pull request for the owner to confirm or change. None of them
+reading, marked "OWNER CONFIRMED" where the owner agreed it (stage 4):
+fee, trading-day and liquidity forms (desk/formats.py); slippage from the
+added EXPECTED_SLIPPAGE_PCT setting; deposits raise the peak and the day's
+starting equity by the same amount, so they neither hide nor cause a loss;
+undeclared open positions count as related for rule 6; live and account data
+older than L7 is stale; LONG is "with the crowd" for rule 9. None of these
 loosens a rule.
 
 An approval means the ticket is inside the limits. It is not a view that the
@@ -24,12 +28,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from desk import config as desk_config
+from desk.formats import FeeModel, TradingDay, parse_fee_model, parse_min_liquidity, parse_trading_day  # noqa: F401
 from desk.schemas import Message
 
 PASS, FAIL, NA = "PASS", "FAIL", "NOT_VERIFIABLE"
@@ -46,71 +50,10 @@ RISK_PARAMS = (
     "MAX_POSITION_PCT", "MAX_RISK_PER_TRADE_PCT", "MAX_TOTAL_EXPOSURE_PCT", "MAX_OPEN_POSITIONS",
     "MAX_LEVERAGE", "MAX_CHASE_PCT", "MAX_SIGNAL_AGE", "MIN_REWARD_RISK", "MAX_COST_PCT", "FEE_MODEL",
     "MIN_LIQUIDITY", "MAX_DAILY_LOSS_PCT", "MAX_DRAWDOWN_PCT", "MAX_TRADES_PER_DAY",
-    "COOLDOWN_AFTER_LOSS", "REENTRY_COOLDOWN",
+    "COOLDOWN_AFTER_LOSS", "REENTRY_COOLDOWN", "EXPECTED_SLIPPAGE_PCT",
 )
 
 # --- limits -----------------------------------------------------------------------
-
-_FEE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*%\s*per\s+side\s*,\s*minimum\s+\$?\s*(\d+(?:\.\d+)?)\s*$", re.I)
-_DAY = re.compile(r"^\s*(\d{1,2}):(\d{2})\s+([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)*)\s*$")
-_LEADING = re.compile(r"^\s*\$?\s*(\d[\d,]*(?:\.\d+)?)")
-
-
-@dataclass(frozen=True)
-class FeeModel:
-    pct_per_side: Decimal
-    minimum: Decimal
-
-    def fee(self, notional: Decimal) -> Decimal:
-        return max(notional * self.pct_per_side / HUNDRED, self.minimum)
-
-
-def parse_fee_model(text: str) -> FeeModel:
-    # OWNER QUESTION Q1: the document leaves FEE_MODEL as words. The engine
-    # needs numbers, so it reads "<percent>% per side, minimum <amount>".
-    m = _FEE.match(text)
-    if not m:
-        raise ValueError('FEE_MODEL must read "<percent>% per side, minimum <amount>", e.g. "0.5% per side, minimum 0"')
-    return FeeModel(Decimal(m.group(1)), Decimal(m.group(2)))
-
-
-@dataclass(frozen=True)
-class TradingDay:
-    start: time
-    tz: ZoneInfo
-
-    def start_of_day(self, at: datetime) -> datetime:
-        local = at.astimezone(self.tz)
-        start = local.replace(hour=self.start.hour, minute=self.start.minute, second=0, microsecond=0)
-        if local < start:
-            start -= timedelta(days=1)
-        return start
-
-
-def parse_trading_day(text: str) -> TradingDay:
-    # OWNER QUESTION Q1: TRADING_DAY is words in the document. The engine reads
-    # "<HH:MM> <IANA timezone>" as the moment each 24-hour trading day starts.
-    m = _DAY.match(text)
-    if not m:
-        raise ValueError('TRADING_DAY must read "<HH:MM> <timezone>", e.g. "00:00 UTC" or "09:30 America/New_York"')
-    hour, minute = int(m.group(1)), int(m.group(2))
-    if hour > 23 or minute > 59:
-        raise ValueError("TRADING_DAY start time is not a time of day")
-    try:
-        tz = ZoneInfo(m.group(3))
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError(f"TRADING_DAY timezone {m.group(3)} is not known") from exc
-    return TradingDay(time(hour, minute), tz)
-
-
-def parse_min_liquidity(text: str) -> Decimal:
-    # OWNER QUESTION Q1: MIN_LIQUIDITY is words. The engine compares its leading
-    # number with the liquidity figure the market data supplies, in the same measure.
-    m = _LEADING.match(text)
-    if not m:
-        raise ValueError('MIN_LIQUIDITY must start with a number, e.g. "250000 USD 24h volume"')
-    return Decimal(m.group(1).replace(",", ""))
-
 
 @dataclass(frozen=True)
 class Limits:
@@ -132,6 +75,7 @@ class Limits:
     reentry_cooldown: timedelta  # L15
     trading_day: TradingDay
     equity_source: str
+    expected_slippage_pct: Decimal  # added setting, not in the design document (owner, stage 4)
 
 
 class LimitsUnset(Exception):
@@ -175,6 +119,7 @@ def limits_from_config(cfg: desk_config.DeskConfig) -> Limits:
         reentry_cooldown=v["REENTRY_COOLDOWN"],
         trading_day=parsed["TRADING_DAY"],
         equity_source=str(v["ACCOUNT_EQUITY"]),
+        expected_slippage_pct=dec("EXPECTED_SLIPPAGE_PCT"),
     )
 
 
@@ -217,8 +162,8 @@ class InstrumentEvent:
 @dataclass(frozen=True)
 class AccountState:
     equity: Decimal  # cash + open positions at current prices
-    peak_equity: Decimal  # OWNER QUESTION Q3: how deposits count toward the peak
-    day_start_equity: Decimal  # equity at the start of the current trading day
+    peak_equity: Decimal  # OWNER CONFIRMED: a deposit raises the peak by the same amount
+    day_start_equity: Decimal  # equity at the start of the trading day, plus deposits since
     day_realised: Decimal  # realised result so far this trading day (negative = loss)
     open_positions: tuple[Position, ...]
     entries_today: int
@@ -234,7 +179,6 @@ class LivePrice:
     price: Decimal
     as_of: datetime
     liquidity: Decimal | None  # in the same measure as MIN_LIQUIDITY
-    expected_slippage_pct: Decimal | None  # OWNER QUESTION Q2: where this estimate comes from
     lot_size: Decimal | None  # smallest tradable step in units
 
 
@@ -247,7 +191,7 @@ class RiskRequest:
     live: LivePrice | None
     now: datetime
     leverage: Decimal = Decimal(1)  # paper broker: no leverage
-    related_ticket_ids: tuple[str, ...] | None = None  # OWNER QUESTION Q4: open positions on the same story
+    related_ticket_ids: tuple[str, ...] | None = None  # open positions on the same story (None: all count)
 
 
 # --- outputs -----------------------------------------------------------------------------
@@ -431,17 +375,14 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
     if live.instrument != t["INSTRUMENT"]:
         problems.append(f"live price is for {live.instrument}, ticket is {t['INSTRUMENT']}")
     for name, stamp in (("account state", acct.as_of), ("live price", live.as_of)):
-        # OWNER QUESTION Q5: the document says "stale" without a number for live
-        # data. The engine uses the signal-age limit L7 and also refuses anything
-        # dated in the future.
+        # OWNER CONFIRMED: live and account data older than the signal-age limit
+        # L7 is stale, and anything dated in the future is refused.
         if stamp > now:
             problems.append(f"{name} is dated in the future ({stamp.isoformat()})")
         elif now - stamp > limits.max_signal_age:
             problems.append(f"{name} is stale ({now - stamp} old, limit {limits.max_signal_age})")
     if live.liquidity is None:
         problems.append("liquidity figure missing")
-    if live.expected_slippage_pct is None:
-        problems.append("expected slippage missing")
     if live.lot_size is None or live.lot_size <= 0:
         problems.append("lot size missing")
     for m in (s, a):
@@ -515,7 +456,7 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
     put(8, FAIL if old else PASS, "; ".join(old) if old else f"signal {ages['signal']}, assessment {ages['assessment']}, L7 {limits.max_signal_age}")
 
     # ---- Rule 9: crowd stage ----------------------------------------------------------------------
-    # OWNER QUESTION Q6: a FOMO crowd is buying, so the engine treats LONG as
+    # OWNER CONFIRMED: a FOMO crowd is buying, so the engine treats LONG as
     # "in the direction of the crowd" and SHORT (a fade) as against it.
     stage = s["CROWD_STAGE"]
     with_crowd = direction == "LONG"
@@ -566,7 +507,7 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
         put(14, FAIL, f"day loss {_q(day_loss)} ({_pct(day_loss, acct.day_start_equity)}%) reached L11 {limits.max_daily_loss_pct}%")
 
     # ---- Rule 13: reward-to-risk, cost and liquidity ---------------------------------------------
-    slip = live.expected_slippage_pct
+    slip = limits.expected_slippage_pct
 
     def costs(units: Decimal) -> Decimal:
         """Round trip to the stop: fees both sides plus slippage both sides."""
@@ -579,7 +520,7 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
     # ---- Rule 1 (with 3, 6, 14, 15): size ------------------------------------------------------
     lot = live.lot_size
     caps: dict[str, Decimal] = {"requested": requested}
-    # Rule 6: positions on the same story count as one. OWNER QUESTION Q4: if no
+    # Rule 6: positions on the same story count as one. OWNER CONFIRMED: if no
     # one says which open positions are related, all of them are counted as related.
     related_ids = request.related_ticket_ids
     related = [p for p in acct.open_positions if related_ids is None or p.ticket_id in related_ids or p.instrument == t["INSTRUMENT"]]

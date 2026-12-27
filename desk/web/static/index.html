@@ -213,7 +213,7 @@ function render(st) {
       <div>
         <h2>${ready ? "Settings complete" : "The desk is locked until every setting is filled in"}</h2>
         <p class="next">${ready
-          ? "All 32 values are filled in and valid. The agents and the risk engine arrive in later stages."
+          ? `All ${st.total} values are filled in and valid. A changed limit takes effect only after the limit-change cooldown.`
           : `Next: open <code>${esc(st.config_path)}</code> and fill in <code>${esc(firstGap.name)}</code>${firstGap.status === "invalid" ? " (it needs fixing)" : ""}. This page updates by itself when you save.`}</p>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${st.total}" aria-valuenow="${st.filled}" aria-label="Settings filled in"><i style="width:${pct}%"></i></div>
       </div>
@@ -266,7 +266,7 @@ function render(st) {
       <div class="flow">${flow}</div>
       <p class="flow-note">A missed trade is logged and left alone. "No trade" is a normal result.</p></section>
     <section aria-labelledby="h-settings"><h2 id="h-settings">Settings</h2>
-      <p class="lead">These 32 values live in <code>${esc(st.config_path)}</code>. Nothing is filled in for you, and none has a default. Limits change in that file, never in conversation.</p>
+      <p class="lead">These ${st.total} values (32 from the design document, plus expected slippage) live in <code>${esc(st.config_path)}</code>. Nothing is filled in for you, and none has a default. Limits change in that file, never in conversation.</p>
       <div class="toolbar"><label class="toggle"><input type="checkbox" id="only" ${onlyMissing ? "checked" : ""}> Show only what still needs filling in</label></div>
       ${groups}</section>
     <section aria-labelledby="h-next"><h2 id="h-next">Coming next</h2>
