@@ -403,15 +403,29 @@ def test_a_drawdown_veto_records_a_halt(ledger):
 
 def test_the_desk_has_no_live_broker_and_no_exchange_or_wallet_code():
     root = Path(__file__).resolve().parent.parent
-    banned = ("ccxt", "web3", "solana", "binance", "coinbase", "alpaca", "private_key", "api_secret", "seed phrase", "mnemonic")
+    # Trading SDKs, wallet material and exchange authentication: banned everywhere.
+    banned = ("ccxt", "web3", "solana", "binance", "alpaca", "private_key", "api_secret", "seed phrase", "mnemonic",
+              "passphrase", "cb-access", "/orders", "/accounts", "/fills", "place_order", "create_order")
     for path in root.rglob("*.py"):
         if "tests" in path.parts:
             continue
         src = path.read_text(encoding="utf-8").lower()
         for word in banned:
             assert word not in src, f"{word} in {path}"
+        # Coinbase is a read-only price source (stage 6). Its name may appear only in the data adapter.
+        if "coinbase" in src:
+            assert path.name in ("live.py", "sources.py"), f"coinbase in {path}"
     brokers = [n for n in dir(broker) if n.endswith("Broker") and n != "Broker"]
     assert brokers == ["PaperBroker"]
+
+
+def test_the_coinbase_adapter_reads_only_public_market_data():
+    from desk import live
+
+    src = Path(live.__file__).read_text(encoding="utf-8")
+    paths = set(__import__("re").findall(r'\{COINBASE\}(/[^"\']*)', src))
+    allowed = {"/products", "/products/{instrument}/ticker", "/products/{instrument}/stats", "/products/{instrument}/candles"}
+    assert paths and paths <= allowed, paths
 
 
 # --- review fixes (stage 4) ----------------------------------------------------------------

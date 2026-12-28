@@ -37,7 +37,13 @@ The desk lives in `desk/`, `prompts/`, `config/` and `docs/team-design.md`. The 
 - `desk/guard.py` is a PreToolUse hook (`.claude/settings.json`, matcher `*`, blocks on failure). It reserves `desk broker` to `execution-manager`, `desk risk` to `risk-officer`, and `desk cycle|record|triage` to `desk-lead`, and limits desk agents to one plain `python -m desk ...` command. Never weaken it to get past a block.
 - The guard scans the main session's Bash text, so a command that merely contains a reserved desk command (an echo, a heredoc, a commit message) is blocked too. Write such text with the file tools.
 - `/desk-cycle` and `/desk-summary` are skills only the owner can trigger (`disable-model-invocation: true`). Nothing runs on a schedule.
-- Until the owner picks data sources, `DESK_DATA_MODE=fixture` is the only mode: recorded test data, its own ledger under `desk-data/fixture/`.
+- Data modes (`DESK_DATA_MODE`): `fixture` (default, made-up test data), `recorded` (saved API responses), `live`. Only `live` writes to the paper account's ledger; the others use `desk-data/fixture/`.
+
+## Data sources (stage 6)
+
+- The owner chose: Coinbase Exchange public market data (no key; prices, candles, liquidity, lot size), CoinGecko free Demo (`COINGECKO_API_KEY`, trending scan) and CryptoPanic free API (`CRYPTOPANIC_API_KEY`, news posts). Tracked traders: NONE. Instruments are Coinbase USD products such as `SOL-USD`.
+- `desk/live.py` only reads: GET requests to public market endpoints. Never add order, account or authenticated exchange endpoints; tests check this.
+- A failing source is a gap, reported and never filled in. Keys live only in `.env`; never print them or ask for them in chat.
 
 ## How to work
 

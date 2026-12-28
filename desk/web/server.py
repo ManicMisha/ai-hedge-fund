@@ -39,7 +39,7 @@ STAGES = [
     {"n": 3, "name": "Risk engine", "done": False},
     {"n": 4, "name": "Paper account and ledger", "done": True},
     {"n": 5, "name": "Agents, /desk-cycle and /desk-summary", "done": True},
-    {"n": 6, "name": "Data sources", "done": False},
+    {"n": 6, "name": "Data sources", "done": True},
     {"n": 7, "name": "Approvals through GitHub", "done": False},
     {"n": 8, "name": "Results report", "done": False},
 ]

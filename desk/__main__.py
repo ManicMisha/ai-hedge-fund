@@ -152,13 +152,24 @@ def cmd_data(args: argparse.Namespace) -> int:
         desk = _desk()
         src = desk.source
         if args.what == "scan":
+            from desk.sources import SourceError
+
             out = [f"Source: {src.name}"]
             for inst in src.instruments():
-                m, soc = src.snapshot(inst), src.social(inst)
-                first, last = m.candles[0], m.candles[-1]
-                move = (last.close - first.open) / first.open * 100
-                out.append(f"{inst}: price {m.price.price} at {m.price.as_of.isoformat()}, {move:+.1f}% over {len(m.candles)} candles, "
-                           f"mentions/h {soc.mentions_per_hour[0]} -> {soc.mentions_per_hour[-1]}")
+                # A source that fails is reported as a gap, never filled in.
+                try:
+                    m = src.snapshot(inst)
+                    first, last = m.candles[0], m.candles[-1]
+                    move = (last.close - first.open) / first.open * 100
+                    market = f"price {m.price.price} at {m.price.as_of.isoformat()}, {move:+.1f}% over {len(m.candles)} hourly candles"
+                except SourceError as exc:
+                    market = f"market data GAP ({exc})"
+                try:
+                    soc = src.social(inst)
+                    social = f"posts/h {soc.mentions_per_hour[0]} -> {soc.mentions_per_hour[-1]}"
+                except SourceError as exc:
+                    social = f"social GAP ({exc})"
+                out.append(f"{inst}: {market}; {social}")
             return "\n".join(out)
         if not args.instrument:
             raise ValueError("name an instrument")
@@ -170,7 +181,7 @@ def cmd_data(args: argparse.Namespace) -> int:
             return "\n".join(rows)
         s = src.social(args.instrument)
         return "\n".join([f"Source: {s.source}", f"{s.instrument} as of {s.as_of.isoformat()}", f"mentions per hour (oldest first): {', '.join(map(str, s.mentions_per_hour))}",
-                           f"distinct accounts: {s.distinct_accounts}", f"sources: {', '.join(s.sources)}", f"notes: {s.notes}"])
+                           f"distinct accounts or sources: {s.distinct_accounts}", f"sources: {', '.join(s.sources)}", f"notes: {s.notes}"])
     return _run(go)
 
 

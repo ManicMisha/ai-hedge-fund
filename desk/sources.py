@@ -1,11 +1,11 @@
 """Data sources, behind interfaces. Read-only: nothing here posts, replies, likes,
 follows or promotes anything, and no source has a method that could.
 
-Stage 5 ships one mode only: FIXTURE, recorded test data in
-desk/fixtures/market.json, so tests and dry runs work offline. It is not market
-data. Real sources, chosen by the owner, plug into the same interfaces in
-stage 6. A fixture-mode run keeps its own ledger (desk-data/fixture/) so test
-trades never mix with the paper account.
+Modes (DESK_DATA_MODE): "fixture" (the default) is made-up test data in
+desk/fixtures/market.json for offline dry runs; "recorded" replays saved API
+responses through the live adapters; "live" reads the owner's chosen sources
+(desk/live.py). Only live mode writes to the paper account's ledger; the other
+two keep their own (desk-data/fixture/), so test trades never mix with it.
 """
 
 from __future__ import annotations
@@ -114,20 +114,33 @@ class FixtureSource:
                               tuple(s["sources"]), s["notes"], self.name)
 
 
+MODES = ("fixture", "recorded", "live")
+
+
 def data_mode() -> str:
+    """fixture: made-up test data for dry runs. recorded: saved API responses, for adapter
+    tests. live: the owner's chosen sources (Coinbase, CoinGecko, CryptoPanic)."""
     mode = os.environ.get("DESK_DATA_MODE", "fixture")
-    if mode != "fixture":
-        raise SourceError(f"data mode {mode!r} is not available yet: the owner has not chosen live sources (stage 6)")
+    if mode not in MODES:
+        raise SourceError(f"DESK_DATA_MODE must be one of {', '.join(MODES)}, not {mode!r}")
     return mode
 
 
-def market_source(now: datetime | None = None) -> FixtureSource:
-    data_mode()
-    return FixtureSource(now=now or datetime.now(timezone.utc))
+def market_source(now: datetime | None = None):
+    now = now or datetime.now(timezone.utc)
+    mode = data_mode()
+    if mode == "fixture":
+        return FixtureSource(now=now)
+    from desk import live
+
+    if mode == "recorded":
+        return live.LiveSource(live.RecordedFetcher(), now, env={"COINGECKO_API_KEY": "recorded", "CRYPTOPANIC_API_KEY": "recorded"})
+    live.load_env()
+    return live.LiveSource(live.LiveFetcher(), now)
 
 
 def ledger_dir() -> Path:
     """Fixture runs keep a separate ledger so recorded test data never touches the paper account."""
     from desk.ledger import data_dir
 
-    return data_dir() / "fixture" if data_mode() == "fixture" else data_dir()
+    return data_dir() if data_mode() == "live" else data_dir() / "fixture"

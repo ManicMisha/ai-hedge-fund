@@ -1,0 +1,50 @@
+[
+ {
+  "id": "TEST-USD",
+  "base_currency": "TEST",
+  "quote_currency": "USD",
+  "base_increment": "0.01",
+  "quote_increment": "0.0001",
+  "status": "online",
+  "trading_disabled": false,
+  "cancel_only": false,
+  "limit_only": false,
+  "post_only": false
+ },
+ {
+  "id": "OLD-USD",
+  "base_currency": "OLD",
+  "quote_currency": "USD",
+  "base_increment": "0.1",
+  "quote_increment": "0.01",
+  "status": "delisted",
+  "trading_disabled": true,
+  "cancel_only": false,
+  "limit_only": false,
+  "post_only": false
+ },
+ {
+  "id": "TEST-EUR",
+  "base_currency": "TEST",
+  "quote_currency": "EUR",
+  "base_increment": "0.01",
+  "quote_increment": "0.0001",
+  "status": "online",
+  "trading_disabled": false,
+  "cancel_only": false,
+  "limit_only": false,
+  "post_only": false
+ },
+ {
+  "id": "QUIET-USD",
+  "base_currency": "QUIET",
+  "quote_currency": "USD",
+  "base_increment": "0.001",
+  "quote_increment": "0.01",
+  "status": "online",
+  "trading_disabled": false,
+  "cancel_only": false,
+  "limit_only": false,
+  "post_only": false
+ }
+]
