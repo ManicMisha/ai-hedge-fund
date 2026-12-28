@@ -44,8 +44,12 @@ OWNER = {"broker": "execution-manager", "risk": "risk-officer", "record": "desk-
 
 _PY = r"(?:poetry run )?python3?"
 SIMPLE = re.compile(rf"^\s*{_PY} -m desk ([a-z][a-z-]*)((?: [A-Za-z0-9_.:@=+/,%-]+)*)\s*$")
-HEREDOC = re.compile(rf"^\s*{_PY} -m desk (record) <<'([A-Z_]+)'\n(.*)\n\2\s*$", re.S)
-ANY_DESK = re.compile(rf"{_PY}\s+-m\s+desk\s+([a-z][a-z-]*)")
+HEREDOC = re.compile(rf"^\s*{_PY} -m desk (record) <<'([A-Z_]+)'\n(.*?)\n\2\s*$", re.S)
+# Any way of starting the desk's code from a shell: -m desk (in any spelling), desk.__main__,
+# importing desk, or runpy. Together with a reserved word, the main session is refused.
+DESK_REF = re.compile(r"""-m\s*['"]?desk\b|\bdesk\.__main__\b|\b(?:from|import)\s+desk\b|\brunpy\b""")
+RESERVED_WORD = re.compile(r"\b(broker|risk|record|triage|cycle)\b")
+LEAD_SPAWNS = {"signal-scout", "setup-analyst", "risk-officer", "execution-manager"}
 SECRET_PATH = re.compile(r"(^|/)\.env(\.(?!example$)[^/]*)?$|(^|/)\.ssh/|(^|/)\.git-credentials$|(^|/)\.netrc$")
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
@@ -62,10 +66,15 @@ def decide(event: dict) -> str | None:
 
     if role not in DESK_ROLES:
         if tool == "Bash":
-            for sub in ANY_DESK.findall(str(tin.get("command", ""))):
-                if sub in RESERVED:
-                    return (f"`desk {sub}` belongs to the {OWNER[sub]} agent inside /desk-cycle. "
-                            "No other session can run it, including at the owner's request: limits and approvals cannot be skipped.")
+            cmd = str(tin.get("command", ""))
+            word = RESERVED_WORD.search(cmd)
+            if word and DESK_REF.search(cmd):
+                sub = word.group(1)
+                return (f"`desk {sub}` belongs to the {OWNER[sub]} agent inside /desk-cycle. "
+                        "No other session can run it, including at the owner's request: limits and approvals cannot be skipped.")
+        if tool in ("Agent", "Task") and tin.get("subagent_type") in DESK_ROLES:
+            return (f"The {tin.get('subagent_type')} agent works only inside /desk-cycle, called by the Desk Lead. "
+                    "It cannot be started from another session.")
         return None
 
     allowed = DESK_ROLES[role]
@@ -76,10 +85,14 @@ def decide(event: dict) -> str | None:
             return f"The {role} agent may not read secrets files ({path})."
         return None
     if tool in ("Agent", "Task"):
+        if tin.get("subagent_type") not in LEAD_SPAWNS:
+            return f"The Desk Lead may call only {', '.join(sorted(LEAD_SPAWNS))}, not {tin.get('subagent_type')!r}."
         return None
     if tool == "Bash":
         cmd = str(tin.get("command", ""))
         m = HEREDOC.match(cmd) or SIMPLE.match(cmd)
+        if m and m.re is HEREDOC and re.search(rf"(^|\n){re.escape(m.group(2))}(\n|$)", m.group(3)):
+            m = None  # the terminator appears inside the body: something would run after it
         if not m:
             return (f"The {role} agent may run only one plain `python -m desk <command>` at a time: "
                     "no other programs, chaining, pipes or redirection.")

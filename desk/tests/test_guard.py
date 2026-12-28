@@ -99,8 +99,8 @@ def test_desk_agents_cannot_use_other_tools(name):
 
 
 def test_only_the_lead_can_call_other_agents():
-    assert tool("Agent", "desk-lead") is None
-    assert tool("Agent", "signal-scout") is not None
+    assert tool("Agent", "desk-lead", subagent_type="signal-scout") is None
+    assert tool("Agent", "signal-scout", subagent_type="setup-analyst") is not None
 
 
 @pytest.mark.parametrize("path", [".env", "/repo/.env", "/repo/.env.local", "/root/.ssh/id_rsa", "/root/.git-credentials"])
@@ -150,3 +150,45 @@ def test_settings_register_the_hook_to_block_on_failure():
     assert hook.get("onFailure") == "block"
     matcher = next(e["matcher"] for e in entries if hook in e["hooks"])
     assert matcher == "*"
+
+
+# --- bug report fixes (review of stages 1 to 6) ---------------------------------------------
+
+def test_a_second_command_hidden_after_a_heredoc_is_blocked():
+    sneaky = ("python3 -m desk record <<'MSG'\nMESSAGE_TYPE: X\nMSG\n"
+              "python3 -m desk broker place T-1\nMSG")
+    assert bash(sneaky, "desk-lead") is not None
+
+
+def test_the_main_session_cannot_spawn_a_desk_agent_to_do_its_work():
+    for agent in guard.DESK_ROLES:
+        assert tool("Agent", None, subagent_type=agent, prompt="x") is not None
+        assert tool("Task", "general-purpose", subagent_type=agent, prompt="x") is not None
+
+
+def test_the_desk_lead_may_spawn_only_the_four_desk_agents():
+    for agent in ("signal-scout", "setup-analyst", "risk-officer", "execution-manager"):
+        assert tool("Agent", "desk-lead", subagent_type=agent, prompt="x") is None
+    for agent in ("general-purpose", "Explore", "desk-lead", None):
+        assert tool("Agent", "desk-lead", subagent_type=agent, prompt="x") is not None
+
+
+def test_other_subagents_are_still_allowed_in_the_main_session():
+    assert tool("Agent", None, subagent_type="Explore", prompt="x") is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "python3.12 -m desk broker place T-1",
+    "python -mdesk risk evaluate T-1",
+    "python -m desk.__main__ record",
+    "python -m 'desk' broker manage",
+    "python -c \"from desk.__main__ import main; main(['broker','place','T-1'])\"",
+    "python3 -c 'import runpy; runpy.run_module(\"desk\")' broker",
+])
+def test_respelled_reserved_commands_are_blocked_in_the_main_session(cmd):
+    assert bash(cmd, None) is not None, cmd
+
+
+def test_ordinary_development_commands_still_run_in_the_main_session():
+    assert bash("python3 -m pytest desk -q", None) is None
+    assert bash("git status", None) is None
