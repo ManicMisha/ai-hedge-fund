@@ -34,7 +34,7 @@ from typing import Any
 
 from desk import config as desk_config
 from desk.formats import FeeModel, TradingDay, parse_fee_model, parse_min_liquidity, parse_trading_day  # noqa: F401
-from desk.schemas import Message
+from desk.schemas import Message, targets_problem
 
 PASS, FAIL, NA = "PASS", "FAIL", "NOT_VERIFIABLE"
 APPROVE, APPROVE_REDUCED, VETO = "APPROVE", "APPROVE_REDUCED", "VETO"
@@ -594,6 +594,9 @@ def evaluate(request: RiskRequest, limits: Limits | None, unset: list[str] | Non
     rr = reward / risk if risk > 0 else D0
     cost_pct = costs(size_for_cost) / (size_for_cost * entry) * HUNDRED
     bad13 = []
+    order = targets_problem(direction, (low, high), t["TARGETS"])
+    if order:
+        bad13.append(order.replace("TARGETS", "targets"))
     if rr < limits.min_reward_risk:
         bad13.append(f"reward-to-risk {_q(rr)} after costs, L8 {limits.min_reward_risk}")
     if cost_pct > limits.max_cost_pct:

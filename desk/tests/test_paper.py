@@ -224,8 +224,9 @@ def test_time_stop_exit(ledger):
 
 
 def test_close_on_a_risk_order(ledger):
-    b, _ = ready(ledger)
+    b, _ = ready(ledger, RISK_EXIT_MODE="PRE_AUTHORISED")
     b.place_entry("T-TEST-001", live(), NOW)
+    ledger.record_message(text("risk_order.msg", ORDER="CLOSE", POSITIONS="T-TEST-001", CARRIED_OUT_UNDER="PRE_AUTHORISED"), NOW)
     out = b.close("T-TEST-001", "RISK_ORDER", live("1.20", NOW + timedelta(minutes=1)), NOW + timedelta(minutes=1))
     assert out.status == "EXITED"
     with pytest.raises(ValueError):

@@ -115,6 +115,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         st = desk.cycle_start(cfg)
         lines = [f"Data: {st['source']}"]
         lines += [f"- {n}" for n in st["notes"]]
+        lines += [f"- GAP: {g}" for g in st["gaps"]]
         if st["blockers"]:
             lines.append("BLOCKED. No cycle can run until these are fixed:")
             lines += [f"- {b}" for b in st["blockers"]]
@@ -155,7 +156,11 @@ def cmd_data(args: argparse.Namespace) -> int:
             from desk.sources import SourceError
 
             out = [f"Source: {src.name}"]
-            for inst in src.instruments():
+            try:
+                instruments = src.instruments()
+            except SourceError as exc:
+                return "\n".join(out + [f"Scan GAP: {exc}"])
+            for inst in instruments:
                 # A source that fails is reported as a gap, never filled in.
                 try:
                     m = src.snapshot(inst)

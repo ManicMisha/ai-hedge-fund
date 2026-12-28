@@ -104,31 +104,42 @@ class ConfigStatus:
     pending_since: datetime | None  # a newer snapshot waiting for its cooldown
     pending_from: datetime | None  # when it takes effect, if known
     problem: str = ""
+    effective_hash: str = ""  # fingerprint of the snapshot in force
 
 
 def effective_config(ledger: Ledger, now: datetime) -> ConfigStatus:
+    """The settings in force at `now`.
+
+    Each saved snapshot takes effect after the LIMIT_CHANGE_COOLDOWN that was in
+    force when it was saved (its own, if nothing was in force yet), and never
+    before an earlier snapshot takes effect: a snapshot is a full copy, so it also
+    carries every earlier change. A snapshot saved while no cooldown is known never
+    takes effect on its own.
+    """
     snaps = ledger.find("CONFIG")
-    effective = None
-    effective_rec = None
-    pending: Record | None = None
-    pending_from = None
-    for rec in snaps:
-        candidate = desk_config.load_data(rec.data["values"])
-        source = effective or candidate  # the cooldown already in force decides
-        wait = source.states["LIMIT_CHANGE_COOLDOWN"]
+    loaded = [desk_config.load_data(r.data["values"]) for r in snaps]
+    starts: list[datetime | None] = []
+    for i, rec in enumerate(snaps):
+        in_force = None
+        for j in range(i - 1, -1, -1):
+            if starts[j] is not None and starts[j] <= rec.at:
+                in_force = loaded[j]
+                break
+        wait = (in_force or loaded[i]).states["LIMIT_CHANGE_COOLDOWN"]
         if wait.status != "filled":
-            pending, pending_from = rec, None
+            starts.append(None)
             continue
-        if rec.at + wait.value <= now:
-            effective, effective_rec, pending, pending_from = candidate, rec, None, None
-        else:
-            pending, pending_from = rec, rec.at + wait.value
+        earlier = [t for t in starts if t is not None]
+        starts.append(max([rec.at + wait.value] + earlier))
+    eff_i = next((i for i in range(len(snaps) - 1, -1, -1) if starts[i] is not None and starts[i] <= now), None)
+    pend_i = len(snaps) - 1 if snaps and (eff_i is None or eff_i < len(snaps) - 1) else None
     return ConfigStatus(
-        effective=effective,
-        effective_since=effective_rec.at if effective_rec else None,
-        pending_since=pending.at if pending else None,
-        pending_from=pending_from,
-        problem="" if effective else "no configuration has passed the limit-change cooldown yet",
+        effective=loaded[eff_i] if eff_i is not None else None,
+        effective_since=starts[eff_i] if eff_i is not None else None,
+        pending_since=snaps[pend_i].at if pend_i is not None else None,
+        pending_from=starts[pend_i] if pend_i is not None else None,
+        problem="" if eff_i is not None else "no configuration has passed the limit-change cooldown yet",
+        effective_hash=snaps[eff_i].data["hash"] if eff_i is not None else "",
     )
 
 
@@ -225,6 +236,11 @@ class AccountView:
         )
 
 
+def _observed(d: dict, fallback: datetime) -> datetime:
+    """When the price behind a record was observed (fills and exits keep it); else the record time."""
+    return datetime.fromisoformat(d["observed_at"]) if d.get("observed_at") else fallback
+
+
 def replay(records: list[Record], now: datetime, trading_day: TradingDay | None = None) -> AccountView:
     v = AccountView(opened=any(r.kind == "OPEN" for r in records))
     current_day: datetime | None = None
@@ -261,7 +277,7 @@ def replay(records: list[Record], now: datetime, trading_day: TradingDay | None 
             v.positions[d["ticket_id"]] = OpenPosition(
                 ticket_id=d["ticket_id"], instrument=d["instrument"], direction=d["direction"], units=units, initial_units=units,
                 entry_price=price, entry_fee=fee, stop=_d(d["stop"]), targets=[_d(x) for x in d["targets"]], targets_hit=0,
-                time_stop_at=datetime.fromisoformat(d["time_stop_at"]), opened_at=r.at, last_price=price, last_price_at=r.at,
+                time_stop_at=datetime.fromisoformat(d["time_stop_at"]), opened_at=r.at, last_price=price, last_price_at=_observed(d, r.at),
             )
             v.entry_times.append(r.at)
             entries_today += 1
@@ -285,7 +301,7 @@ def replay(records: list[Record], now: datetime, trading_day: TradingDay | None 
             v.fees += fee
             p.units -= units
             p.realised += result
-            p.last_price, p.last_price_at = price, r.at
+            p.last_price, p.last_price_at = price, max(p.last_price_at, _observed(d, r.at))
             if d.get("target_hit"):
                 p.targets_hit += 1
             if d.get("new_stop"):

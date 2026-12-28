@@ -37,8 +37,8 @@ KINDS = frozenset({
     "EXECUTION_REPORT", "POSITION_UPDATE", "DESK_SUMMARY", "ESCALATION",
     # the risk engine's own result, which the broker trusts (an agent's message alone is not enough)
     "RISK_RESULT",
-    # the owner's decision on a ticket
-    "APPROVAL", "DECLINE",
+    # the owner's decision on a ticket, and the owner's order to reduce or close a position
+    "APPROVAL", "DECLINE", "OWNER_ORDER",
     # the paper broker
     "FILL", "EXIT", "PRICE", "EVENT",
 })

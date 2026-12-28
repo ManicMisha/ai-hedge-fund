@@ -206,6 +206,22 @@ def _confidence(v: dict[str, Any]) -> str | None:
 _VALID = _is("VERDICT", "VALID_SETUP")
 
 
+def targets_problem(direction: str, zone: tuple, targets: list) -> str | None:
+    """Targets run away from the entry zone in the trade's direction, each beyond the last."""
+    low, high = zone
+    if direction == "LONG":
+        if any(t <= high for t in targets):
+            return "TARGETS for a LONG must all be above the entry zone"
+        if any(b <= a for a, b in zip(targets, targets[1:])):
+            return "TARGETS for a LONG must rise, nearest first"
+    if direction == "SHORT":
+        if any(t >= low for t in targets):
+            return "TARGETS for a SHORT must all be below the entry zone"
+        if any(b >= a for a, b in zip(targets, targets[1:])):
+            return "TARGETS for a SHORT must fall, nearest first"
+    return None
+
+
 def _valid_setup_levels(v: dict[str, Any]) -> str | None:
     if v.get("VERDICT") != "VALID_SETUP":
         return None
@@ -217,7 +233,7 @@ def _valid_setup_levels(v: dict[str, Any]) -> str | None:
         return "a LONG stop must be below the entry zone"
     if v["DIRECTION"] == "SHORT" and stop <= high:
         return "a SHORT stop must be above the entry zone"
-    return None
+    return targets_problem(v["DIRECTION"], v["ENTRY_ZONE"], v["TARGETS"])
 
 
 def _ticket_levels(v: dict[str, Any]) -> str | None:
@@ -228,7 +244,7 @@ def _ticket_levels(v: dict[str, Any]) -> str | None:
         return "a LONG stop must be below the entry zone"
     if v["DIRECTION"] == "SHORT" and v["STOP"] <= high:
         return "a SHORT stop must be above the entry zone"
-    return None
+    return targets_problem(v["DIRECTION"], v["ENTRY_ZONE"], v["TARGETS"])
 
 
 def _risk_consistent(v: dict[str, Any]) -> str | None:

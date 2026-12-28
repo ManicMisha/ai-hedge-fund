@@ -122,8 +122,7 @@ def settings_in_force(ledger: Ledger, now: datetime) -> tuple[config.DeskConfig,
     if status.effective is None:
         when = f" A change saved {status.pending_since:%d %b %H:%M} UTC takes effect {status.pending_from:%d %b %H:%M} UTC." if status.pending_from else ""
         raise NotInForce(f"No settings are in force yet: {status.problem}.{when}")
-    snap = [r for r in ledger.find("CONFIG") if status.effective_since and r.at == status.effective_since]
-    return status.effective, (snap[-1].data["hash"] if snap else "")
+    return status.effective, status.effective_hash
 
 
 def write_all(ledger: Ledger, now: datetime, out_dir: Path = AGENTS_DIR) -> list[Path]:

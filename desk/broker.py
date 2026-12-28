@@ -18,9 +18,15 @@ C. the ticket has not expired, counting from the earlier of its EXPIRES_AT and
 D. the live price is fresh and inside the entry zone, the simulated fill
    lands inside the zone, and expected slippage is within MAX_SLIPPAGE_PCT.
 
-If any check fails it places nothing and records a HOLD with the reason. It
-never resizes, reinterprets or repairs a ticket, and a repeated request for a
-ticket that already filled never becomes a second order.
+Just before filling, it also runs the risk engine again on the account and
+the reports as they are at that moment, so an approval cannot outlive what it
+was based on: a fuller account, an older signal, a drawdown since. If any check
+fails it places nothing and records a HOLD with the reason. It never resizes,
+reinterprets or repairs a ticket, and a repeated request for a ticket that
+already filled never becomes a second order.
+
+A close needs authority: a recorded RISK_ORDER with RISK_EXIT_MODE set to
+PRE_AUTHORISED, or the owner's recorded order through the approval path.
 
 Paper limits: long positions only (a short needs borrowing the paper account
 does not model), and a ticket's targets are exited in equal parts, the last
@@ -72,7 +78,7 @@ def _q(x: Decimal) -> str:
     return f"{x.quantize(Decimal('0.0001')).normalize():f}"
 
 
-def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult, now: datetime, ticket_record: Record) -> None:
+def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult, now: datetime, ticket_record: Record, exit_mode: str = "ASK_OWNER") -> None:
     """Store the engine's result, bound to the exact ticket record it checked, and its RISK_DECISION message; on a halt, a HALT."""
     t = request.ticket
     terms = {f: t.raw.get(f) for f in ("INSTRUMENT", "DIRECTION", "ENTRY_ZONE", "STOP", "TARGETS")}
@@ -92,6 +98,13 @@ def record_risk_result(ledger: Ledger, request: RiskRequest, result: RiskResult,
     ledger.record_message(result.to_message_text(), now)
     if result.halt:
         ledger.append("HALT", {"reason": "drawdown limit L12 reached (rule 15)", "ticket_id": result.ticket_id}, now)
+        held = sorted({p.ticket_id for p in (request.account.open_positions if request.account else ())})
+        ledger.record_message("\n".join([
+            "MESSAGE_TYPE: RISK_ORDER", "LABEL: PROPOSED ACTION", "PRIORITY: URGENT", "ORDER: CLOSE",
+            f"POSITIONS: {', '.join(held) or 'NONE'}", "RULE: 15 (drawdown from peak reached L12)",
+            f"CARRIED_OUT_UNDER: {exit_mode}", f"ACCOUNT_STATE: {result.account_line}", f"DATA_AS_OF: {now.isoformat()}",
+            "NOTE: Risk-reducing action. Not a guarantee and not financial advice.",
+        ]), now)
 
 
 class PaperBroker:
@@ -212,6 +225,14 @@ class PaperBroker:
         fee = fee_model.fee(units * fill)
         if units * fill + fee > view.cash:
             return self._hold(ticket_id, checks, f"cash {_q(view.cash)} does not cover {_q(units * fill + fee)} (no leverage, no resizing)", now)
+        _, again, _, _ = _run_engine(self.ledger, ticket_id, live, now)
+        if not again.approved:
+            checks["A"] = "FAIL"
+            why = "; ".join(f"rule {r}" for r in again.veto_reasons)
+            return self._hold(ticket_id, checks, f"the risk engine, run again at fill time, vetoes it: {why}", now)
+        if again.approved_units < units:
+            checks["A"] = "FAIL"
+            return self._hold(ticket_id, checks, f"the limits now allow {_q(again.approved_units)} units, less than the approved {_q(units)}; a ticket is never resized", now)
         checks["D"] = "PASS"
 
         def no_fill_yet(records: list) -> str | None:  # checked under the ledger lock
@@ -221,7 +242,7 @@ class PaperBroker:
             self.ledger.append("FILL", {
                 "ticket_id": ticket_id, "instrument": ticket["INSTRUMENT"], "direction": "LONG", "units": str(units),
                 "price": str(fill), "fee": str(fee), "stop": str(ticket["STOP"]), "targets": [str(x) for x in ticket["TARGETS"]],
-                "time_stop_at": (now + time_stop).isoformat(), "live_price": str(live.price), "simulated": True,
+                "time_stop_at": (now + time_stop).isoformat(), "live_price": str(live.price), "observed_at": live.as_of.isoformat(), "simulated": True,
             }, now, guard=no_fill_yet)
         except LedgerConflict:
             return ExecutionResult(ticket_id, "ALREADY_DONE", {k: "PASS" for k in "ABCD"}, reason="this ticket already filled; no second order")
@@ -237,9 +258,10 @@ class PaperBroker:
 
     # --- managing positions ---------------------------------------------------------
 
-    def _exit(self, pos: acct_mod.OpenPosition, units: Decimal, price: Decimal, reason: str, now: datetime, cfg, target_hit: bool = False) -> ExecutionResult:
+    def _exit(self, pos: acct_mod.OpenPosition, units: Decimal, price: Decimal, reason: str, now: datetime, cfg, target_hit: bool = False, observed: datetime | None = None) -> ExecutionResult:
         fee = parse_fee_model(cfg.states["FEE_MODEL"].value).fee(units * price)
-        self.ledger.append("EXIT", {"ticket_id": pos.ticket_id, "units": str(units), "price": str(price), "fee": str(fee), "reason": reason, "target_hit": target_hit, "simulated": True}, now)
+        self.ledger.append("EXIT", {"ticket_id": pos.ticket_id, "units": str(units), "price": str(price), "fee": str(fee), "reason": reason,
+                                    "target_hit": target_hit, "observed_at": (observed or now).isoformat(), "simulated": True}, now)
         share_fee = pos.entry_fee * units / pos.initial_units
         result = (price - pos.entry_price) * units - fee - share_fee
         full = units >= pos.units
@@ -268,20 +290,26 @@ class PaperBroker:
             raise ValueError(f"price observed at {live.as_of.isoformat()} is in the future")
         cfg = self._exit_config(now)
         held = [p for p in self._view(cfg, now).positions.values() if p.instrument == live.instrument]
-        if any(live.as_of <= p.last_price_at for p in held):
-            return []  # older than a price already used: it cannot change what happened since
-        self.ledger.append("PRICE", {"instrument": live.instrument, "price": str(live.price), "observed_at": live.as_of.isoformat()}, now)
+        seen = {p.ticket_id: p.last_price_at for p in held}
+        if not held or any(live.as_of > t for t in seen.values()):
+            self.ledger.append("PRICE", {"instrument": live.instrument, "price": str(live.price), "observed_at": live.as_of.isoformat()}, now)
         slip = Decimal(str(cfg.states["EXPECTED_SLIPPAGE_PCT"].value))
         out = []
         for pos in list(self._view(cfg, now).positions.values()):
             if pos.instrument != live.instrument:
                 continue
+            if live.as_of <= seen.get(pos.ticket_id, live.as_of):
+                # Not newer than a price already used, so it cannot trigger a stop or a target.
+                # The time stop is about time, not price: it still fires, at the last known price.
+                if now >= pos.time_stop_at:
+                    out.append(self._exit(pos, pos.units, pos.last_price * (1 - slip / HUNDRED), "TIME_STOP", now, cfg, observed=pos.last_price_at))
+                continue
             p = live.price
             if p <= pos.stop:
-                out.append(self._exit(pos, pos.units, p * (1 - slip / HUNDRED), "STOP", now, cfg))
+                out.append(self._exit(pos, pos.units, p * (1 - slip / HUNDRED), "STOP", now, cfg, observed=live.as_of))
                 continue
             if now >= pos.time_stop_at:
-                out.append(self._exit(pos, pos.units, p * (1 - slip / HUNDRED), "TIME_STOP", now, cfg))
+                out.append(self._exit(pos, pos.units, p * (1 - slip / HUNDRED), "TIME_STOP", now, cfg, observed=live.as_of))
                 continue
             # targets: equal parts, the last part takes whatever is left
             n = len(pos.targets)
@@ -290,7 +318,7 @@ class PaperBroker:
             while hit < n and p >= pos.targets[hit] and remaining > 0:
                 part = remaining if hit == n - 1 else (pos.initial_units / n).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
                 part = min(part, remaining)
-                out.append(self._exit(pos, part, pos.targets[hit], "TARGET", now, cfg, target_hit=True))
+                out.append(self._exit(pos, part, pos.targets[hit], "TARGET", now, cfg, target_hit=True, observed=live.as_of))
                 remaining -= part
                 hit += 1
                 pos = self._view(cfg, now).positions.get(pos.ticket_id) or pos
@@ -306,16 +334,46 @@ class PaperBroker:
             raise ValueError(f"no open position for {ticket_id}")
         if live.instrument != pos.instrument:
             raise ValueError(f"live price is for {live.instrument}, position is {pos.instrument}")
+        self._close_authorised(ticket_id, reason, cfg)
         slip = Decimal(str(cfg.states["EXPECTED_SLIPPAGE_PCT"].value))
-        return self._exit(pos, pos.units, live.price * (1 - slip / HUNDRED), reason, now, cfg)
+        return self._exit(pos, pos.units, live.price * (1 - slip / HUNDRED), reason, now, cfg, observed=live.as_of)
+
+    def _owner_order(self, ticket_id: str, after_seq: int = 0):
+        if self.owner is None:
+            raise Refused("the repository owner's login is not known, so no owner order can be checked")
+        for rec in reversed(self.ledger.find("OWNER_ORDER", ticket_id=ticket_id)):
+            if rec.seq > after_seq and rec.data.get("approver") == self.owner and rec.data.get("via") == APPROVAL_VIA and rec.data.get("action") in ("CLOSE", "REDUCE"):
+                return rec
+        return None
+
+    def _close_authorised(self, ticket_id: str, reason: str, cfg) -> None:
+        if reason == "OWNER_INSTRUCTION":
+            if self._owner_order(ticket_id) is None:
+                raise Refused(f"no order from the repository owner to close {ticket_id} (through the {APPROVAL_VIA} path)")
+            return
+        orders = []
+        for rec in self.ledger.find("RISK_ORDER"):
+            m = rec.message()
+            listed = {x.strip() for x in m["POSITIONS"].replace(";", ",").split(",")}
+            if m["ORDER"] in ("REDUCE", "CLOSE") and (ticket_id in listed or "ALL" in listed):
+                orders.append(rec)
+        if not orders:
+            raise Refused(f"no RISK_ORDER in the ledger covers {ticket_id}")
+        mode = cfg.states["RISK_EXIT_MODE"].value if cfg.states["RISK_EXIT_MODE"].status == "filled" else "ASK_OWNER"
+        if mode == "PRE_AUTHORISED":
+            return
+        if self._owner_order(ticket_id, after_seq=orders[-1].seq) is None:
+            raise Refused(f"RISK_EXIT_MODE is ASK_OWNER: the risk order for {ticket_id} waits for the owner's approval; the position's own stop stays in force")
 
     def expire(self, now: datetime) -> list[ExecutionResult]:
         """Mark approved tickets that passed their expiry unfilled as MISSED. A miss is left alone."""
         out = []
         filled = {r.data["ticket_id"] for r in self.ledger.find("FILL")}
         missed = {r.data.get("ticket_id") for r in self.ledger.find("EVENT") if r.data["event"] in ("MISSED", "EXPIRED")}
-        for rec in self.ledger.find("RISK_RESULT"):
-            tid = rec.data["ticket_id"]
+        latest = {}
+        for r in self.ledger.find("RISK_RESULT"):
+            latest[r.data["ticket_id"]] = r
+        for tid, rec in latest.items():
             if rec.data["decision"] == "VETO" or tid in filled or tid in missed:
                 continue
             t = self.ledger.last("TRADE_TICKET", ticket_id=tid)
@@ -327,7 +385,8 @@ class PaperBroker:
                 cfg = None
             if now < _deadline(t.message(), rec, cfg)[0]:
                 continue
-            approved = self.ledger.last("APPROVAL", ticket_id=tid) is not None
+            appr = self.ledger.last("APPROVAL", ticket_id=tid)
+            approved = appr is not None and appr.seq > rec.seq
             if not approved:  # risk-approved but the owner never approved it: expired, not missed
                 self.ledger.append("EVENT", {"event": "EXPIRED", "ticket_id": tid, "instrument": rec.data["instrument"]}, now)
                 missed.add(tid)
@@ -355,6 +414,10 @@ def _deadline(ticket, risk_record, cfg) -> tuple[datetime, str]:
     return deadline, why
 
 
+class Refused(ValueError):
+    """An action the desk's rules do not authorise. The message says which rule."""
+
+
 class BrokerError(Exception):
     """The broker cannot do what it must, such as protect an open position. Escalate URGENT."""
 
@@ -371,6 +434,16 @@ def evaluate_ticket(ledger: Ledger, ticket_id: str, live: LivePrice, now: dateti
     The engine reads limits only from configuration that has passed its cooldown,
     and the account state only from the ledger. Nothing else feeds it.
     """
+    request, result, t_rec, status = _run_engine(ledger, ticket_id, live, now, related_ticket_ids)
+    mode = "ASK_OWNER"
+    if status.effective is not None and status.effective.states["RISK_EXIT_MODE"].status == "filled":
+        mode = status.effective.states["RISK_EXIT_MODE"].value
+    record_risk_result(ledger, request, result, now, t_rec, mode)
+    return result
+
+
+def _run_engine(ledger: Ledger, ticket_id: str, live: LivePrice, now: datetime, related_ticket_ids: tuple[str, ...] | None = None):
+    """The engine's decision on a ticket from the ledger and the settings in force, without recording it."""
     t_rec = ledger.last("TRADE_TICKET", ticket_id=ticket_id)
     if t_rec is None:
         raise ValueError(f"no ticket {ticket_id} in the ledger")
@@ -397,5 +470,4 @@ def evaluate_ticket(ledger: Ledger, ticket_id: str, live: LivePrice, now: dateti
         result = risk.evaluate(request, None, [status.problem])
     else:
         result = risk.evaluate_with_config(request, status.effective)
-    record_risk_result(ledger, request, result, now, t_rec)
-    return result
+    return request, result, t_rec, status

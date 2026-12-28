@@ -95,19 +95,36 @@ class Desk:
         stale = agents.stale_agents(self.ledger, self.now)
         if stale:
             blockers.append("Agent files do not match the settings in force: " + ", ".join(stale) + ". Run python -m desk render, then restart Claude Code.")
+        gaps = []
+        try:
+            instruments = self.source.instruments()
+        except sources.SourceError as exc:  # the scan is down: report it, and still manage what is held
+            instruments, gaps = [], [f"The scan source is unavailable: {exc}. Open positions are still managed."]
         return {
             "data_mode": sources.data_mode(),
             "source": self.source.name,
             "notes": notes,
             "blockers": blockers,
+            "gaps": gaps,
             "held": sorted({p.instrument for p in v.positions.values()}),
             "awaiting_owner": self.awaiting_owner(),
-            "instruments": self.source.instruments(),
+            "instruments": instruments,
         }
 
     def awaiting_owner(self) -> list[str]:
-        done = {r.data.get("ticket_id") for r in self.ledger.records() if r.kind in ("APPROVAL", "DECLINE", "FILL") or (r.kind == "EVENT" and r.data.get("event") in ("MISSED", "EXPIRED"))}
-        return [r.data["ticket_id"] for r in self.ledger.find("RISK_RESULT") if r.data["decision"] != "VETO" and r.data["ticket_id"] not in done]
+        """Tickets whose latest risk decision approves them and that the owner has not yet decided since."""
+        latest = {}
+        for r in self.ledger.find("RISK_RESULT"):
+            latest[r.data["ticket_id"]] = r
+        out = []
+        for tid, rec in latest.items():
+            if rec.data["decision"] == "VETO":
+                continue
+            later = [r for r in self.ledger.records() if r.seq > rec.seq and r.data.get("ticket_id") == tid
+                     and (r.kind in ("APPROVAL", "DECLINE", "FILL") or (r.kind == "EVENT" and r.data.get("event") in ("MISSED", "EXPIRED")))]
+            if not later and not self.ledger.find("FILL", ticket_id=tid):
+                out.append(tid)
+        return out
 
     # --- the Desk Lead -------------------------------------------------------------------
 
@@ -233,7 +250,10 @@ class Desk:
         pos = self.view().positions.get(ticket_id)
         if pos is None:
             raise Refused(f"No open position for {ticket_id}.")
-        return self.broker().close(ticket_id, reason, self.source.snapshot(pos.instrument).price, self.now).report
+        try:
+            return self.broker().close(ticket_id, reason, self.source.snapshot(pos.instrument).price, self.now).report
+        except broker.Refused as exc:
+            raise Refused(str(exc)) from exc
 
     # --- reports ---------------------------------------------------------------------------
 

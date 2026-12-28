@@ -252,7 +252,7 @@ def test_short_assessments_and_tickets_are_refused_when_long_only(tmp_path):
     desk = make_desk(tmp_path)
     desk.record(signal())
     with pytest.raises(ops.Refused, match="Short trades"):
-        desk.record(assessment(direction="SHORT").replace("STOP: 1.12", "STOP: 1.30"))
+        desk.record(assessment(direction="SHORT").replace("STOP: 1.12", "STOP: 1.30").replace("TARGETS: 1.40, prior high; 1.55, measured move", "TARGETS: 1.05; 0.95"))
 
 
 def test_expiry_past_ticket_expiry_is_refused(tmp_path):
