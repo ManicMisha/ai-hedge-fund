@@ -190,6 +190,12 @@ def cmd_data(args: argparse.Namespace) -> int:
     return _run(go)
 
 
+def cmd_demo(args: argparse.Namespace) -> int:
+    from desk import demo
+
+    return demo.run()
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     def go():
         desk = _desk()
@@ -278,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     paper.add_argument("action", choices=["open", "sync", "status"])
     paper.set_defaults(func=cmd_paper)
     sub.add_parser("status", help="the desk's state (simulated)").set_defaults(func=cmd_status)
+    sub.add_parser("demo", help="a demo trade simulation on its own ledger with demo limits").set_defaults(func=cmd_demo)
     sm = sub.add_parser("summary", help="the DESK_SUMMARY from the ledger")
     sm.add_argument("--record", action="store_true", help="also store it in the ledger")
     sm.set_defaults(func=cmd_summary)

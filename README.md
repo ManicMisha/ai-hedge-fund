@@ -32,6 +32,7 @@ poetry run python -m desk web     # the desk page at http://localhost:8787
 poetry run python -m desk paper open     # open the paper account: first simulated $100 deposit
 poetry run python -m desk paper sync     # record settings changes and weekly deposits that are due
 poetry run python -m desk paper status   # the paper account (simulated)
+poetry run python -m desk demo           # a demo trade simulation on its own ledger, with demo limits
 ```
 
 Once the settings are in force (past the cooldown), `python -m desk render` writes the five agents to `.claude/agents/`; restart Claude Code, then run **`/desk-cycle`** for one full cycle from scan to reports and **`/desk-summary`** for the desk summary. Data comes from read-only sources you chose: Coinbase Exchange public market data (prices, hourly candles, 24h volume; no key), CoinGecko's free Demo plan (the trending scan) and CryptoPanic's free API (news per coin). Put `COINGECKO_API_KEY` and `CRYPTOPANIC_API_KEY` in `.env` (see `.env.example`) and set `DESK_DATA_MODE=live`. The default, `fixture`, runs on made-up test data in its own ledger, so a cycle is a dry run; `recorded` replays saved API responses. Write MIN_LIQUIDITY as a 24h USD value, e.g. `250000 USD 24h volume`. A guard hook (`desk/guard.py`) lets only the Execution agent reach the paper broker and keeps the other agents to read-only commands, including when you ask the main session directly.
