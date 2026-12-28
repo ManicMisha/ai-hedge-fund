@@ -1,0 +1,31 @@
+{
+ "coins": [
+  {
+   "item": {
+    "id": "test-coin",
+    "symbol": "TEST",
+    "name": "Test Coin",
+    "market_cap_rank": 321,
+    "score": 0
+   }
+  },
+  {
+   "item": {
+    "id": "not-on-coinbase",
+    "symbol": "NOPE",
+    "name": "Nope",
+    "market_cap_rank": 999,
+    "score": 1
+   }
+  },
+  {
+   "item": {
+    "id": "quiet",
+    "symbol": "QUIET",
+    "name": "Quiet",
+    "market_cap_rank": 50,
+    "score": 2
+   }
+  }
+ ]
+}

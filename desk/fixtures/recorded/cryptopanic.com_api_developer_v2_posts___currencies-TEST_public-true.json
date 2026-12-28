@@ -1,0 +1,154 @@
+{
+ "count": 11,
+ "results": [
+  {
+   "kind": "news",
+   "title": "Test Coin headline 0",
+   "published_at": "2026-11-23T13:00:00Z",
+   "source": {
+    "title": "Source 0",
+    "domain": "source0.example"
+   },
+   "votes": {
+    "positive": 0,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 1",
+   "published_at": "2026-11-23T12:23:00Z",
+   "source": {
+    "title": "Source 1",
+    "domain": "source1.example"
+   },
+   "votes": {
+    "positive": 1,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 2",
+   "published_at": "2026-11-23T11:46:00Z",
+   "source": {
+    "title": "Source 2",
+    "domain": "source2.example"
+   },
+   "votes": {
+    "positive": 2,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 3",
+   "published_at": "2026-11-23T11:09:00Z",
+   "source": {
+    "title": "Source 0",
+    "domain": "source0.example"
+   },
+   "votes": {
+    "positive": 3,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 4",
+   "published_at": "2026-11-23T10:32:00Z",
+   "source": {
+    "title": "Source 1",
+    "domain": "source1.example"
+   },
+   "votes": {
+    "positive": 4,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 5",
+   "published_at": "2026-11-23T09:55:00Z",
+   "source": {
+    "title": "Source 2",
+    "domain": "source2.example"
+   },
+   "votes": {
+    "positive": 5,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 6",
+   "published_at": "2026-11-23T09:18:00Z",
+   "source": {
+    "title": "Source 0",
+    "domain": "source0.example"
+   },
+   "votes": {
+    "positive": 6,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 7",
+   "published_at": "2026-11-23T08:41:00Z",
+   "source": {
+    "title": "Source 1",
+    "domain": "source1.example"
+   },
+   "votes": {
+    "positive": 7,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 8",
+   "published_at": "2026-11-23T08:04:00Z",
+   "source": {
+    "title": "Source 2",
+    "domain": "source2.example"
+   },
+   "votes": {
+    "positive": 8,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Test Coin headline 9",
+   "published_at": "2026-11-23T07:27:00Z",
+   "source": {
+    "title": "Source 0",
+    "domain": "source0.example"
+   },
+   "votes": {
+    "positive": 9,
+    "negative": 0,
+    "important": 1
+   }
+  },
+  {
+   "kind": "news",
+   "title": "Too old",
+   "published_at": "2026-11-21T13:00:00Z",
+   "source": {
+    "domain": "old.example"
+   },
+   "votes": {}
+  }
+ ]
+}
